@@ -11,7 +11,7 @@ import {
 import { isBusy, useExportStore } from "../export/export-store";
 import { formatDuration, progressLines } from "../export/format";
 import { defaultExportDir, errorMessage, isTauri, pickOutputPath, revealInFinder } from "../export/ipc";
-import { cancelExport, runExport } from "../export/run-export";
+import { cancelExport, exportBlockReason, runExport } from "../export/run-export";
 import { useSourceStore } from "../state/source-store";
 import { Checkbox } from "../ui/Checkbox";
 import { Section } from "../ui/Section";
@@ -128,9 +128,10 @@ export function ExportSection() {
   const setCodec = useExportStore((s) => s.setCodec);
   const setFileName = useExportStore((s) => s.setFileName);
   const audioName = useSourceStore((s) => s.audio?.name ?? null);
+  const blocked = useSourceStore((source) => exportBlockReason(source, fps));
   const desktop = isTauri();
   const busy = isBusy(phase);
-  const canStart = desktop && !busy && audioName !== null;
+  const canStart = desktop && !busy && blocked === null;
 
   return (
     <Section title="ЭКСПОРТ" defaultOpen={false}>
@@ -144,7 +145,7 @@ export function ExportSection() {
         onChange={setFileName}
       />
       <Summary />
-      {desktop && audioName === null ? <p className="muted">Для экспорта нужно аудио.</p> : null}
+      {desktop && !busy && blocked ? <p className="muted">{blocked}</p> : null}
       <button
         type="button"
         className="file-button"

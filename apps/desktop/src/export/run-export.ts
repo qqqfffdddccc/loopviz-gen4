@@ -5,6 +5,7 @@ import {
   exportFrameCount,
   exportSize,
   frameByteLength,
+  fragmentLength,
   inFlightWindow,
   resolveReadbackFormat,
   runFrameLoop,
@@ -17,7 +18,7 @@ import {
   type StageProfiler,
 } from "@loopviz/engine";
 import { getAudioBuffer } from "../runtime/source-data";
-import { useSourceStore } from "../state/source-store";
+import { useSourceStore, type SourceState } from "../state/source-store";
 import { useExportStore, type ExportResult } from "./export-store";
 import { errorMessage, exportBegin, exportCancel, exportFinish, exportFrame, writeTempWav } from "./ipc";
 import { previewGate } from "./preview-gate";
@@ -44,6 +45,18 @@ export function cancelExport(): void {
   controller?.abort();
 }
 
+export function exportBlockReason(
+  { audio, status, timeline }: Pick<SourceState, "audio" | "status" | "timeline">,
+  fps: ExportFps,
+): string | null {
+  if (status.kind === "decoding" || status.kind === "analyzing") return "Дождитесь загрузки и анализа аудио.";
+  if (status.kind === "error") return "Загрузите аудиофайл повторно.";
+  if (!audio) return "Для экспорта нужно аудио.";
+  if (fragmentLength(timeline) <= 0) return "Выберите фрагмент на звуковой волне.";
+  if (exportFrameCount(totalDuration(timeline), fps) <= 0) return "Увеличьте длительность ролика.";
+  return null;
+}
+
 function collectAudio(): { wav: Uint8Array; total: number } {
   const buffer = getAudioBuffer();
   if (!buffer) throw new Error("Загрузите аудио: экспорту нужна звуковая дорожка");
@@ -63,10 +76,11 @@ function collectAudio(): { wav: Uint8Array; total: number } {
 async function execute(request: ExportRequest, signal: AbortSignal): Promise<ExportResult> {
   const store = useExportStore.getState();
   const startedAt = performance.now();
+  const blocked = exportBlockReason(useSourceStore.getState(), request.fps);
+  if (blocked) throw new Error(blocked);
   const size = exportSize(request.resolution);
   const { wav, total } = collectAudio();
   const frameCount = exportFrameCount(total, request.fps);
-  if (frameCount <= 0) throw new Error("Нулевая длительность ролика");
 
   const pixelFormat = resolveReadbackFormat(request.pixelFormat ?? "yuv420p", size);
   const session = await createRenderSession(size, pixelFormat, request.profiler);
