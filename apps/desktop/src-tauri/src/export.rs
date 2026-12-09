@@ -329,10 +329,17 @@ pub fn default_export_dir() -> Result<String, String> {
 
 #[tauri::command]
 pub fn reveal_in_finder(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
     let status = Command::new("open").arg("-R").arg(&path).status().map_err(|e| format!("open: {e}"))?;
+    // На Linux xdg-open не умеет выделять файл, поэтому открываем папку, в которой он лежит.
+    #[cfg(not(target_os = "macos"))]
+    let status = {
+        let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_else(|| Path::new(&path).to_path_buf());
+        Command::new("xdg-open").arg(&dir).status().map_err(|e| format!("xdg-open: {e}"))?
+    };
     if status.success() {
         Ok(())
     } else {
-        Err(format!("open -R завершился с кодом {status}"))
+        Err(format!("открытие папки завершилось с кодом {status}"))
     }
 }

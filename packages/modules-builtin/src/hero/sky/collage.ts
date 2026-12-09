@@ -1,6 +1,16 @@
 import { clamp, type ParamSchema } from "@loopviz/mod-api";
 import { defineHero, floatUniform, loopPhase } from "../define-hero";
-import { collageBeat, tileLevels } from "./collage-schedule";
+import { estimateDuration, extractOnsets, type Onset } from "../ring-schedule";
+import {
+  BAND_BINS,
+  bandLevels,
+  beatAmplitude,
+  beatShare,
+  collageBeat,
+  collageReaction,
+  onsetEnvelope,
+  tileLevels,
+} from "./collage-schedule";
 import { SKY_GLSL } from "./glsl";
 
 export type CollageParams = {
@@ -13,23 +23,28 @@ export type CollageParams = {
 };
 
 const MAX_LEVELS = 6;
+const ONSET_SENSITIVITY = 0.6;
 
 const FRAGMENT = /* glsl */ `
 ${SKY_GLSL}
 uniform float uTheta;
 uniform float uLayout;
-uniform float uFrom;
-uniform float uTo;
-uniform float uEase;
-uniform float uPulse;
-uniform float uStrength;
+uniform float uBeatIdx;
+uniform float uKick;
+uniform float uShare;
+uniform float uAmp;
+uniform float uFlash;
 uniform float uDepth;
 uniform float uShuffle;
 uniform float uReact;
 uniform float uDrift;
-uniform float uBreath;
-uniform float uHigh;
-uniform float uOnset;
+uniform float uExposure;
+uniform float uLineAlpha;
+uniform float uLineWidth;
+uniform float uSparkle;
+uniform float uGlitch;
+uniform float uStep;
+uniform float uBand[${BAND_BINS}];
 uniform float uHpx;
 uniform int uLevels;
 
@@ -60,14 +75,22 @@ void findTile(vec2 p, float seed, out vec2 lo, out vec2 hi, out float id) {
   }
 }
 
-// Смещение плитки на конкретной доле: двигается лишь часть плиток, доля растёт с uShuffle.
-vec2 beatOffset(float id, float beatIdx) {
-  float isActive = step(hash12(vec2(id * 1.7 + 0.3, beatIdx * 3.1 + 5.0)), uShuffle * 0.55);
-  vec2 d = hash22(vec2(id * 0.9 + 2.0, beatIdx * 1.7 + 9.0)) - 0.5;
-  return d * vec2(0.62, 0.3) * isActive * uStrength;
+// Участвует ли плитка в ударе текущей доли: доля плиток растёт с uShuffle, на первой доле такта двигаются все.
+float beatOn(float id) {
+  return step(hash12(vec2(id * 1.7 + 0.3, uBeatIdx * 3.1 + 5.0)), uShare);
 }
 
-vec3 skyAt(vec2 q, vec2 drift, float detail) {
+// Сдвиг содержимого плитки на ударе доли: доли её размера, возврат на место по кривой uKick.
+vec2 beatJump(float id, vec2 size) {
+  vec3 h = vec3(hash22(vec2(id * 0.9 + 2.0, uBeatIdx * 1.7 + 9.0)), hash12(vec2(id * 2.3 + 1.0, uBeatIdx * 2.9 + 4.0)));
+  float ang = TAU * h.x;
+  vec2 dir = vec2(cos(ang), 0.6 * sin(ang));
+  float mag = 0.6 + 0.4 * h.z;
+  return dir * mag * max(size, vec2(0.2)) * uAmp * uKick * beatOn(id);
+}
+
+// xyz: цвет, w: насколько точка близка к краю облака (для искр).
+vec4 skyAt(vec2 q, vec2 drift, float detail) {
   vec3 base = skyGradient(q.y * 0.9, uDepth);
 
   vec2 u = vec2(q.x * 1.5, q.y * 2.7) + drift + vec2(7.3, 2.1);
@@ -90,17 +113,42 @@ vec3 skyAt(vec2 q, vec2 drift, float detail) {
   float rays = exp(-abs(q.y - sunP.y) * 22.0) * 0.25 * exp(-abs(q.x - sunP.x) * 1.5);
 
   vec3 col = mix(base, cloud, cover);
-  col = mix(col, lit, clamp((sun + rays) * (0.55 + 0.45 * uBreath * 4.0), 0.0, 1.0));
-  return col;
+  col = mix(col, lit, clamp((sun + rays) * 0.55, 0.0, 1.0));
+  return vec4(col, clamp(4.0 * cover * (1.0 - cover), 0.0, 1.0));
+}
+
+// Расстояние до ближайшего внутреннего края плитки; dx смещает проверку по x для цветового расслоения.
+float edgeDist(vec2 p, vec2 lo, vec2 hi, float dx) {
+  vec2 outerLo = vec2(-0.5 * uAspect, -0.5);
+  vec2 outerHi = -outerLo;
+  float px = p.x + dx;
+  return min(
+    min(lo.x > outerLo.x + 1e-4 ? abs(px - lo.x) : 1.0, hi.x < outerHi.x - 1e-4 ? abs(hi.x - px) : 1.0),
+    min(lo.y > outerLo.y + 1e-4 ? abs(p.y - lo.y) : 1.0, hi.y < outerHi.y - 1e-4 ? abs(hi.y - p.y) : 1.0));
+}
+
+float lineMask(float d, float w) {
+  return 1.0 - smoothstep(w, 2.4 * w, d);
 }
 
 void main() {
-  vec2 p = heroCoord();
+  vec2 p0 = heroCoord();
+
+  // Глитч по онсету: горизонтальные полосы сдвигают и плитки, и линии рамок.
+  float slice = floor((p0.y + 0.5) * 30.0);
+  float sliceOn = step(0.45, hash12(vec2(slice + 41.0, uStep * 0.73 + 11.0)));
+  float slide = (hash12(vec2(slice, uStep * 1.37 + 3.0)) - 0.5) * 2.0 * 0.08 * uGlitch * sliceOn;
+  vec2 p = p0 + vec2(slide, 0.0);
+
   vec2 lo;
   vec2 hi;
   float id;
   findTile(p, uLayout, lo, hi, id);
   vec2 c = 0.5 * (lo + hi);
+  vec2 size = hi - lo;
+
+  float bin = floor(clamp(0.35 * (c.x / uAspect + 0.5) + 0.65 * hash12(vec2(id, 81.0)), 0.0, 0.999) * float(${BAND_BINS}));
+  float band = uBand[int(bin)];
 
   float moved = step(hash12(vec2(id, 12.0)), uShuffle * 0.6);
   float rescaled = step(hash12(vec2(id, 23.0)), 0.3 + 0.4 * uShuffle) * moved;
@@ -108,38 +156,45 @@ void main() {
   vec2 stat = (hash22(vec2(id, 21.0)) - 0.5) * vec2(0.55, 0.28) * moved;
   float zoom = mix(1.0, exp((hash12(vec2(id, 22.0)) - 0.5) * 1.1), rescaled);
   zoom *= mix(1.0, 0.14, soft);
+  zoom *= 1.0 - 0.3 * band * uReact;
 
-  vec2 jump = mix(beatOffset(id, uFrom), beatOffset(id, uTo), uEase) * uReact;
-  float kicked = step(hash12(vec2(id, 31.0)), 0.35);
-  float nudge = uOnset * uReact * 0.07 * (hash12(vec2(id, 32.0)) * 2.0 - 1.0) * kicked;
-
-  vec2 q = c + (p - c) * zoom + stat + jump + vec2(nudge, 0.0);
+  vec2 bandOff = (hash22(vec2(id, 71.0)) - 0.5) * 2.0 * max(size, vec2(0.2)) * 0.22 * band * uReact;
+  vec2 q = c + (p - c) * zoom + stat + beatJump(id, size) + bandOff;
 
   float own = step(hash12(vec2(id, 41.0)), 0.4);
   float phi = TAU * hash12(vec2(id, 42.0)) * own;
   float ang = uTheta + phi;
   vec2 drift = uDrift * vec2(cos(ang), sin(ang));
 
-  vec3 col = skyAt(q, drift, mix(1.0, 0.55, soft));
+  vec4 sky = skyAt(q, drift, mix(1.0, 0.55, soft));
+  vec3 col = sky.rgb;
 
   float tone = (hash12(vec2(id, 51.0)) - 0.5) * 0.1 * (0.4 + uShuffle);
-  float flash = uPulse * uReact * step(hash12(vec2(id, 52.0)), 0.3) * 0.12;
+  col += tone;
+
+  float lift = (band - 0.3) * 0.34 * uReact;
+  col = lift > 0.0 ? mix(col, vec3(1.0), lift) : col * (1.0 + 0.9 * lift);
+
+  col += uKick * beatOn(id) * uReact * 0.08;
+  col = mix(col, vec3(1.0), uFlash * (0.35 + 0.25 * hash12(vec2(id, 52.0))));
+
   float flick = sin(uTheta * (2.0 + floor(hash12(vec2(id, 53.0)) * 3.0)) + hash12(vec2(id, 54.0)) * TAU);
-  col += tone + flash + uHigh * 0.045 * flick;
+  col += uSparkle * 0.045 * flick;
 
-  vec2 sparkP = p * vec2(70.0, 140.0) + vec2(cos(uTheta), sin(uTheta)) * 2.0;
-  col += uHigh * 0.07 * smoothstep(0.35, 0.9, gnoise(sparkP, 0.0)) * (1.0 - soft);
+  vec2 sparkP = q * vec2(90.0, 160.0) + vec2(uStep * 7.13, uStep * 3.71);
+  col += uSparkle * 0.6 * smoothstep(0.3, 0.85, gnoise(sparkP, 0.0)) * (0.25 + 0.75 * sky.w) * (1.0 - soft);
 
-  vec2 outerLo = vec2(-0.5 * uAspect, -0.5);
-  vec2 outerHi = -outerLo;
-  float dEdge = min(
-    min(lo.x > outerLo.x + 1e-4 ? p.x - lo.x : 1.0, hi.x < outerHi.x - 1e-4 ? hi.x - p.x : 1.0),
-    min(lo.y > outerLo.y + 1e-4 ? p.y - lo.y : 1.0, hi.y < outerHi.y - 1e-4 ? hi.y - p.y : 1.0));
   float px = 1.0 / max(uHpx, 1.0);
-  float frameLine = (1.0 - smoothstep(1.0 * px, 2.4 * px, dEdge)) * step(hash12(vec2(id, 61.0)), 0.5);
-  col = mix(col, vec3(1.0), frameLine * 0.5);
+  float w = px * uLineWidth;
+  float shown = step(hash12(vec2(id, 61.0)), 0.5);
+  float line = lineMask(edgeDist(p, lo, hi, 0.0), w) * shown;
+  col = mix(col, vec3(1.0), line * uLineAlpha);
 
-  col += (vec3(1.0) - col) * uBreath * 0.5;
+  float split = 0.012 * uGlitch;
+  float fringe = max(lineMask(edgeDist(p, lo, hi, split), w), lineMask(edgeDist(p, lo, hi, -split), w)) * shown * (1.0 - line);
+  col = mix(col, uAccent, fringe * clamp(uGlitch * 1.4, 0.0, 1.0) * 0.55);
+
+  col = uExposure > 0.0 ? mix(col, vec3(1.0), uExposure) : col * (1.0 + uExposure);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
@@ -148,55 +203,93 @@ const params: ParamSchema<CollageParams> = {
   depth: { kind: "slider", label: "ГЛУБИНА НЕБА", min: 0, max: 1, step: 0.01, default: 0.5 },
   density: { kind: "slider", label: "ПЛОТНОСТЬ ПЛИТОК", min: 0, max: 1, step: 0.01, default: 0.5 },
   shuffle: { kind: "slider", label: "СДВИГ ПЛИТОК", min: 0, max: 1, step: 0.01, default: 0.5 },
-  reaction: { kind: "slider", label: "РЕАКЦИЯ НА ЗВУК", min: 0, max: 1, step: 0.01, default: 0.6 },
+  reaction: { kind: "slider", label: "РЕАКЦИЯ НА ЗВУК", min: 0, max: 1, step: 0.01, default: 0.8 },
   speed: { kind: "slider", label: "СКОРОСТЬ ОБЛАКОВ", min: 0, max: 1, step: 0.01, default: 0.35 },
   loopBars: { kind: "slider", label: "ПЕТЛЯ ДВИЖЕНИЯ, ТАКТОВ", min: 1, max: 8, step: 1, default: 4 },
 };
+
+interface OnsetCache {
+  peaks: Float32Array | null;
+  duration: number;
+  onsets: Onset[];
+}
 
 export const heroSkyCollage = defineHero({
   meta: { id: "builtin.hero.sky-collage", name: "SKY COLLAGE", params },
   fragment: FRAGMENT,
   setup() {
+    const cache: OnsetCache = { peaks: null, duration: 0, onsets: [] };
     const uniforms = {
       uTheta: floatUniform(),
       uLayout: floatUniform(),
-      uFrom: floatUniform(),
-      uTo: floatUniform(),
-      uEase: floatUniform(1),
-      uPulse: floatUniform(),
-      uStrength: floatUniform(1),
+      uBeatIdx: floatUniform(),
+      uKick: floatUniform(),
+      uShare: floatUniform(0.5),
+      uAmp: floatUniform(),
+      uFlash: floatUniform(),
       uDepth: floatUniform(0.35),
       uShuffle: floatUniform(),
       uReact: floatUniform(),
       uDrift: floatUniform(),
-      uBreath: floatUniform(),
-      uHigh: floatUniform(),
-      uOnset: floatUniform(),
+      uExposure: floatUniform(),
+      uLineAlpha: floatUniform(0.4),
+      uLineWidth: floatUniform(1),
+      uSparkle: floatUniform(),
+      uGlitch: floatUniform(),
+      uStep: floatUniform(),
+      uBand: { value: new Float32Array(BAND_BINS) },
       uHpx: floatUniform(1000),
       uLevels: { value: 4 },
     };
+
+    /** Онсеты файла кэшируются по массиву пиков; без пиков остаётся только онсет текущего кадра. */
+    const fileOnsetLevel = (beat: number, bpm: number, loopT: number, progress: number, peaks: Float32Array, span: [number, number]): number => {
+      const sourceT = (beat * 60) / Math.max(1, bpm);
+      const duration = estimateDuration(sourceT, progress);
+      if (duration === null) return 0;
+      if (cache.peaks !== peaks || cache.duration !== duration) {
+        cache.peaks = peaks;
+        cache.duration = duration;
+        cache.onsets = extractOnsets(peaks, duration, ONSET_SENSITIVITY);
+      }
+      if (cache.onsets.length === 0) return 0;
+      const length = (span[1] - span[0]) * duration;
+      const start = sourceT - loopT;
+      return onsetEnvelope(cache.onsets, sourceT, length > 0 ? { start, end: start + length } : null);
+    };
+
     return {
       uniforms,
       update: (frame, values, view) => {
         const u = uniforms;
-        const { bands, rms, onset } = frame.audio;
-        const highs = clamp(((bands[4] ?? 0) + (bands[5] ?? 0) + (bands[6] ?? 0)) / 3, 0, 1);
+        const { bands, spectrum, rms, onset } = frame.audio;
+        const k = clamp(values.reaction, 0, 1);
+        const highs = clamp(((bands[5] ?? 0) + (bands[6] ?? 0) + (bands[7] ?? 0)) / 3, 0, 1);
         const step = collageBeat(frame.beat, values.loopBars);
+
+        const { wave } = frame;
+        const fileOnset = fileOnsetLevel(frame.beat, frame.bpm, frame.loopT, wave.progress, wave.peaks, [wave.fragment.start, wave.fragment.end]);
+        const react = collageReaction({ rms, highs, onset: Math.max(fileOnset, clamp(onset, 0, 1)), reaction: k });
+
+        bandLevels(spectrum.length > 0 ? spectrum : bands, u.uBand.value);
 
         u.uTheta.value = loopPhase(frame.bar, values.loopBars) * Math.PI * 2;
         u.uLayout.value = step.layout;
-        u.uFrom.value = step.from;
-        u.uTo.value = step.to;
-        u.uEase.value = step.ease;
-        u.uPulse.value = step.pulse;
-        u.uStrength.value = step.strength;
+        u.uBeatIdx.value = step.beatIdx;
+        u.uKick.value = step.kick;
+        u.uShare.value = beatShare(values.shuffle, step.downbeat);
+        u.uAmp.value = beatAmplitude(values.shuffle, step.downbeat) * react.beatGain;
+        u.uFlash.value = step.flash * k;
         u.uDepth.value = values.depth;
         u.uShuffle.value = values.shuffle;
-        u.uReact.value = values.reaction;
+        u.uReact.value = k;
         u.uDrift.value = 0.1 + 0.7 * values.speed;
-        u.uBreath.value = clamp(rms, 0, 1) * 0.14 * values.reaction;
-        u.uHigh.value = highs * values.reaction;
-        u.uOnset.value = clamp(onset, 0, 1);
+        u.uExposure.value = react.exposure;
+        u.uLineAlpha.value = react.lineAlpha;
+        u.uLineWidth.value = react.lineWidth;
+        u.uSparkle.value = react.sparkle;
+        u.uGlitch.value = react.glitch;
+        u.uStep.value = step.step;
         u.uHpx.value = view.h;
         u.uLevels.value = tileLevels(values.density);
       },

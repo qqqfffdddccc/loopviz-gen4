@@ -126,7 +126,8 @@ pub fn read_mod_file(app: AppHandle, mod_path: String, rel_path: String) -> Resu
 #[tauri::command]
 pub fn reveal_mods_dir(app: AppHandle) -> Result<(), String> {
     let dir = mods_dir(app)?;
-    let status = Command::new("open").arg(&dir).status().map_err(|e| format!("open: {e}"))?;
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let status = Command::new(opener).arg(&dir).status().map_err(|e| format!("{opener}: {e}"))?;
     if status.success() {
         Ok(())
     } else {

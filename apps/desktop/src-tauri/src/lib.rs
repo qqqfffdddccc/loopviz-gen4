@@ -1,4 +1,5 @@
 mod autotest;
+mod dropped;
 mod export;
 mod ffmpeg;
 mod mods;
@@ -38,6 +39,7 @@ pub fn run() {
             autotest::autotest_read_fixture,
             autotest::autotest_log,
             autotest::autotest_exit,
+            dropped::read_dropped_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LoopViz");
