@@ -4,4 +4,5 @@ pub mod builtin;
 pub mod drawlist;
 pub mod fonts;
 pub mod host;
+pub mod images;
 pub mod shader;

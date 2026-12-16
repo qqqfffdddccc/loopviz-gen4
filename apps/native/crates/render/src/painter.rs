@@ -7,7 +7,7 @@ use std::sync::Arc;
 use loopviz_mods::drawlist::{self as dl, DrawList, GradientKind, Item, Paint, Rgba};
 use loopviz_mods::fonts::Fonts;
 use vello::kurbo::{Affine, Cap, Join, RoundedRect, Shape, Stroke};
-use vello::peniko::{BlendMode, Blob, Brush, Color, Compose, Fill, FontData, Gradient, Mix};
+use vello::peniko::{BlendMode, Blob, Brush, Color, Compose, Fill, FontData, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat, Mix};
 use vello::{AaConfig, Glyph, RenderParams, Renderer, RendererOptions, Scene};
 
 pub struct Painter {
@@ -91,6 +91,14 @@ impl Painter {
                         }
                     }
                     scene.stroke(&stroke_style(*width, *cap, *join), id, color(*c), None, path);
+                }
+                Item::Image { image, rect, opacity } => {
+                    let data: Arc<dyn AsRef<[u8]> + Send + Sync> = image.rgba.clone();
+                    let img = ImageData { data: Blob::new(data), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: image.width, height: image.height };
+                    let sx = rect.width() / image.width.max(1) as f64;
+                    let sy = rect.height() / image.height.max(1) as f64;
+                    let t = Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(sx, sy);
+                    scene.draw_image(&ImageBrush::new(img).with_alpha(*opacity), t);
                 }
                 Item::PushClip { path } => scene.push_clip_layer(Fill::NonZero, id, path),
                 Item::PopClip => scene.pop_layer(),

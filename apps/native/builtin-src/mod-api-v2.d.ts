@@ -12,11 +12,30 @@ export interface PathBuilder {
   arcTo(x1: number, y1: number, x2: number, y2: number, r: number): PathBuilder;
   roundRect(x: number, y: number, w: number, h: number, r: number): PathBuilder;
   rect(x: number, y: number, w: number, h: number): PathBuilder;
+  arc(x: number, y: number, r: number, a0: number, a1: number, ccw?: boolean): PathBuilder;
+  circle(x: number, y: number, r: number): PathBuilder;
+  quadTo(cx: number, cy: number, x: number, y: number): PathBuilder;
   close(): PathBuilder;
+}
+
+export interface GradientStyle {
+  type: "linear" | "radial";
+  x0?: number;
+  y0?: number;
+  x1?: number;
+  y1?: number;
+  x?: number;
+  y?: number;
+  r?: number;
+  /** [смещение 0..1, цвет (линейный RGB), альфа] */
+  stops: [number, Rgb, number][];
 }
 
 export interface Style {
   color?: Rgb;
+  gradient?: GradientStyle;
+  cap?: "butt" | "round" | "square";
+  join?: "miter" | "round" | "bevel";
   alpha?: number;
   opacity?: number;
   width?: number;
@@ -34,6 +53,9 @@ export interface Painter {
   roundRect(x: number, y: number, w: number, h: number, r: number, style: Style): void;
   line(x0: number, y0: number, x1: number, y1: number, style: Style): void;
   erase(x: number, y: number, w: number, h: number, g: { x0: number; y0: number; x1: number; y1: number; from: number; to: number }): void;
+  clip(x: number, y: number, w: number, h: number, fn: () => void): void;
+  image(src: string, x: number, y: number, w: number, h: number, style?: { opacity?: number }): void;
+  imageSize(src: string): [number, number] | null;
   text(text: string, x: number, y: number, style: Style): void;
   measure(text: string, style: Style): number;
 }

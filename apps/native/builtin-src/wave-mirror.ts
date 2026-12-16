@@ -1,7 +1,7 @@
 // Зеркальная линия волны (порт packages/modules-builtin/src/wave/mirror.ts на API модов v2).
 
-import { amplitudes, fragmentProgress, peakGain, scaled, sliceFragmentPeaks, smoothAmplitudes } from "../../../packages/modules-builtin/src/wave/peaks";
-import { unitOf } from "./common";
+import { amplitudes, fragmentProgress, scaled, sliceFragmentPeaks, smoothAmplitudes } from "../../../packages/modules-builtin/src/wave/peaks";
+import { unitOf, cachedPeakGain } from "./common";
 
 export default defineMod({
   slot: "wave",
@@ -24,7 +24,7 @@ export default defineMod({
     const half = (h / 2 - 12 * u) * (p.amplitude as number);
     const span = w - marginX * 2;
     const fragment = frame.wave.fragment;
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const values = smoothAmplitudes(scaled(amplitudes(sliceFragmentPeaks(frame.wave.peaks, fragment, columns)), gain), p.smooth as number);
     const xAt = (i: number): number => marginX + (i / (columns - 1)) * span;
     const outline = () => {

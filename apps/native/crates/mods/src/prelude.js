@@ -12,47 +12,50 @@ const smoothstep = (e0, e1, x) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Путь как плоский массив: буква операции и числа. Строится в JS, в Rust уходит один раз за кадр. */
+/**
+ * Путь как плоский массив чисел: код операции (1 M, 2 L, 3 arcTo, 4 roundRect, 5 arc, 6 quad, 7 close) и аргументы.
+ * При рисовании числа копируются в общий Float64Array кадра; Rust читает его как срез памяти, без JSON.
+ */
 class Path {
   constructor() {
     this.ops = [];
   }
   moveTo(x, y) {
-    this.ops.push("M", x, y);
+    this.ops.push(1, x, y);
     return this;
   }
   lineTo(x, y) {
-    this.ops.push("L", x, y);
+    this.ops.push(2, x, y);
     return this;
   }
   /** Как CanvasRenderingContext2D.arcTo. */
   arcTo(x1, y1, x2, y2, r) {
-    this.ops.push("A", x1, y1, x2, y2, r);
+    this.ops.push(3, x1, y1, x2, y2, r);
     return this;
   }
   /** Как CanvasRenderingContext2D.roundRect с одним радиусом. */
   roundRect(x, y, w, h, r) {
-    this.ops.push("R", x, y, w, h, r);
+    this.ops.push(4, x, y, w, h, r);
     return this;
   }
   rect(x, y, w, h) {
-    this.ops.push("R", x, y, w, h, 0);
+    this.ops.push(4, x, y, w, h, 0);
     return this;
   }
   /** Как CanvasRenderingContext2D.arc: углы в радианах, ccw — против часовой. */
   arc(x, y, r, a0, a1, ccw = false) {
-    this.ops.push("C", x, y, r, a0, a1, ccw ? 1 : 0);
+    this.ops.push(5, x, y, r, a0, a1, ccw ? 1 : 0);
     return this;
   }
   circle(x, y, r) {
     return this.moveTo(x + r, y).arc(x, y, r, 0, Math.PI * 2);
   }
   quadTo(cx, cy, x, y) {
-    this.ops.push("Q", cx, cy, x, y);
+    this.ops.push(6, cx, cy, x, y);
     return this;
   }
   close() {
-    this.ops.push("Z");
+    this.ops.push(7);
     return this;
   }
 }
@@ -65,15 +68,32 @@ class Path {
  * shadow { color, alpha, blur } (тень заливки, свечение обводки),
  * font, size, align ("left" | "center" | "right"), baseline ("middle" | "alphabetic" | "top").
  */
+let nums = new Float64Array(1 << 16);
+let numLen = 0;
+
+/** Копирует числа пути в общий буфер кадра и возвращает [смещение, длина]. */
+function storePath(ops) {
+  if (numLen + ops.length > nums.length) {
+    let size = nums.length;
+    while (numLen + ops.length > size) size *= 2;
+    const next = new Float64Array(size);
+    next.set(nums.subarray(0, numLen));
+    nums = next;
+  }
+  const at = numLen;
+  for (let i = 0; i < ops.length; i++) nums[numLen++] = ops[i];
+  return [at, ops.length];
+}
+
 class Painter {
   constructor() {
     this.list = [];
   }
   fill(path, style) {
-    this.list.push({ op: "fill", path: path.ops, ...style });
+    this.list.push({ op: "fill", path: storePath(path.ops), ...style });
   }
   stroke(path, style) {
-    this.list.push({ op: "stroke", path: path.ops, ...style });
+    this.list.push({ op: "stroke", path: storePath(path.ops), ...style });
   }
   rect(x, y, w, h, style) {
     this.fill(new Path().rect(x, y, w, h), style);
@@ -86,16 +106,24 @@ class Painter {
   }
   /** Стирает прямоугольник линейным градиентом прозрачности от `from` в точке 0 до `to` в точке 1. */
   erase(x, y, w, h, gradient) {
-    this.list.push({ op: "erase", path: new Path().rect(x, y, w, h).ops, ...gradient });
+    this.list.push({ op: "erase", path: storePath(new Path().rect(x, y, w, h).ops), ...gradient });
   }
   /** Всё, что нарисовано внутри fn, обрезается прямоугольником. */
   clip(x, y, w, h, fn) {
-    this.list.push({ op: "push", path: new Path().rect(x, y, w, h).ops });
+    this.list.push({ op: "push", path: storePath(new Path().rect(x, y, w, h).ops) });
     try {
       fn();
     } finally {
       this.list.push({ op: "pop" });
     }
+  }
+  /** Картинка из параметра вида image в прямоугольник; style.opacity — прозрачность. */
+  image(src, x, y, w, h, style = {}) {
+    if (src) this.list.push({ op: "image", src: String(src), x, y, w, h, opacity: style.opacity ?? 1 });
+  }
+  /** Размер картинки [w, h] в пикселях или null, если картинки нет. */
+  imageSize(src) {
+    return src ? __imageSize(String(src)) : null;
   }
   text(text, x, y, style) {
     this.list.push({ op: "text", text: String(text), x, y, ...style });
@@ -158,7 +186,9 @@ globalThis.__setFrame = (json) => {
 globalThis.__update = (key, paramsJson, w, h) => JSON.stringify(mods[key].update(frame, JSON.parse(paramsJson), { w, h }));
 
 globalThis.__draw = (key, paramsJson, w, h) => {
+  numLen = 0;
   const g = new Painter();
   mods[key].draw(frame, JSON.parse(paramsJson), g, { w, h });
+  globalThis.__drawNums = nums.subarray(0, numLen);
   return JSON.stringify(g.list);
 };

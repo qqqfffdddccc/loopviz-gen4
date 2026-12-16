@@ -60,3 +60,27 @@ fn uniform_arrays_use_std140_stride() {
     let (_, arrays) = p.pack(&serde_json::json!({ "uA": [1.0, 2.0, 3.0, 4.0] }), &loopviz_core::theme::ThemeSettings::default().build(), 1.0);
     assert_eq!(f32::from_le_bytes(arrays[f.offset as usize + 4..f.offset as usize + 8].try_into().unwrap()), 2.0);
 }
+
+#[test]
+fn overlay_draws_logo_from_image_param() {
+    use loopviz_mods::drawlist::Item;
+    let dir = std::env::temp_dir().join(format!("loopviz-logo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("logo.png");
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255])).save(&path).unwrap();
+    let host = ModHost::new(Arc::new(Fonts::builtin())).unwrap();
+    let b = BUILTINS.iter().find(|b| b.id == "overlay-text").unwrap();
+    let info = host.load("o", b.source).unwrap();
+    let mut params = info.defaults();
+    params.insert("logo".into(), serde_json::json!(path.display().to_string()));
+    let theme = ThemeSettings::default().build();
+    let tl = Timeline::default();
+    let ctx = FrameContext { analysis: None, midi: None, timeline: &tl, theme: &theme, size: Size { w: 1080, h: 1920, dpr: 1.0 } };
+    let audio = frame::sample_at(&ctx, 0.0);
+    host.set_frame(&serde_json::to_string(&frame::build(0.0, &ctx, &audio)).unwrap()).unwrap();
+    let SlotOutput::Draw(list) = host.run("o", &info, &serde_json::Value::Object(params).to_string(), 1080, 1920, &theme).unwrap() else { panic!() };
+    let img = list.items.iter().find_map(|i| if let Item::Image { image, rect, .. } = i { Some((image.width, rect.width() / rect.height())) } else { None });
+    assert_eq!(img.map(|i| i.0), Some(40));
+    assert!((img.unwrap().1 - 2.0).abs() < 1e-6);
+    let _ = std::fs::remove_dir_all(dir);
+}

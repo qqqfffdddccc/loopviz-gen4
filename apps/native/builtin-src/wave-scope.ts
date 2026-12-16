@@ -1,7 +1,7 @@
 // Осциллограф (порт packages/modules-builtin/src/wave/scope.ts на API модов v2).
 
-import { fragmentProgress, peakGain, sliceWrappedPeaks } from "../../../packages/modules-builtin/src/wave/peaks";
-import { fadeEdges, unitOf } from "./common";
+import { fragmentProgress, sliceWrappedPeaks } from "../../../packages/modules-builtin/src/wave/peaks";
+import { fadeEdges, unitOf, cachedPeakGain } from "./common";
 import type { PathBuilder } from "./mod-api-v2";
 
 const COLUMNS = 360;
@@ -55,7 +55,7 @@ export default defineMod({
     const lineWidth = Math.max(0.75, (p.line as number) * u);
     const win = p.window as number;
     const center = fragmentProgress(frame.wave.progress, frame.wave.fragment);
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const view = (offset: number): Float32Array =>
       scopeSamples(sliceWrappedPeaks(frame.wave.peaks, frame.wave.fragment, { from: center + offset - win / 2, to: center + offset + win / 2 }, COLUMNS), p.smooth as number, gain);
 

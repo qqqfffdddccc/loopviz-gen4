@@ -1,5 +1,4 @@
 // Текстовый слой (порт packages/modules-builtin/src/overlay/text.ts на API модов v2).
-// Логотип пока не поддержан: в API нет картинок.
 
 import { anchorFor, formatBpm, lineLeft, metaLine, OVERLAY_POSITIONS } from "../../../packages/modules-builtin/src/overlay/layout";
 import { unitOf } from "./common";
@@ -51,9 +50,16 @@ export default defineMod({
     const px = Math.max(6, Math.round(p.size * u));
     const lines = buildLines(p, formatBpm(p.bpm, frame.bpm), px);
     const gap = px * LINE_GAP;
-    const blockH = lines.reduce((sum, line) => sum + line.px + gap, 0) - (lines.length > 0 ? gap : 0);
+    const logo = g.imageSize(p.logo);
+    const logoH = logo ? px * 2.6 : 0;
+    const logoW = logo ? (logo[0] / logo[1]) * logoH : 0;
+    const blockH = lines.reduce((sum, line) => sum + line.px + gap, 0) - (lines.length > 0 ? gap : 0) + (logo ? logoH + gap : 0);
     const anchor = anchorFor(p.position, { w, h }, { h: blockH }, MARGIN * u);
     let y = anchor.y;
+    if (logo) {
+      g.image(p.logo, lineLeft(anchor.x, logoW, anchor.align), y, logoW, logoH, { opacity: p.opacity });
+      y += logoH + gap;
+    }
     for (const line of lines) {
       const style = { font: p.font, size: line.px, color: frame.theme.ink, alpha: line.alpha, opacity: p.opacity, baseline: "middle" };
       drawTracked(g, line.text, anchor.x, y + line.px / 2, line.px * p.tracking, anchor.align, style);

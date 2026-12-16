@@ -28,7 +28,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 rfd = "0.18"
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "time", "sync"] }
 
 [profile.release]
 debug = false

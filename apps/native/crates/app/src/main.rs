@@ -7,6 +7,7 @@ mod player;
 mod preview;
 mod view;
 mod waveform;
+mod worker;
 
 use app::App;
 
@@ -15,6 +16,7 @@ fn main() -> iced::Result {
     let cli = match args.first().map(String::as_str) {
         Some("--sheet") => Some(cli::sheet(&args[1..])),
         Some("--export") => Some(cli::export_cli(&args[1..])),
+        Some("--bench-scene") => Some(cli::bench_scene(&args[1..])),
         _ => None,
     };
     if let Some(result) = cli {

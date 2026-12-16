@@ -19,6 +19,8 @@ pub struct CatalogEntry {
     pub builtin: bool,
     pub hidden: bool,
     pub description: String,
+    /// Схема параметров (для инспектора) в порядке объявления.
+    pub params: serde_json::Value,
     /// Папка мода пользователя.
     #[allow(dead_code)]
     pub dir: Option<PathBuf>,
@@ -84,6 +86,7 @@ fn read_mod(dir: &Path, scene: &mut SceneBuilder) -> Result<CatalogEntry, String
         builtin: false,
         hidden: false,
         description: manifest.description.unwrap_or_default(),
+        params: info.params,
         dir: Some(dir.to_path_buf()),
     })
 }
@@ -104,6 +107,7 @@ pub fn load(scene: &mut SceneBuilder) -> (Vec<CatalogEntry>, Vec<ModProblem>) {
                 builtin: true,
                 hidden: extra.hidden,
                 description: manifest.description.unwrap_or_default(),
+                params: info.params,
                 dir: None,
             }),
             Err(e) => problems.push(ModProblem { folder: b.id.into(), error: e }),

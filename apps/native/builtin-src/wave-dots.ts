@@ -1,7 +1,7 @@
 // Столбики из точек (порт packages/modules-builtin/src/wave/dots.ts на API модов v2).
 
-import { amplitudes, fragmentProgress, peakGain, scaled, sliceFragmentPeaks, smoothAmplitudes } from "../../../packages/modules-builtin/src/wave/peaks";
-import { mixRgb, unitOf } from "./common";
+import { amplitudes, fragmentProgress, scaled, sliceFragmentPeaks, smoothAmplitudes } from "../../../packages/modules-builtin/src/wave/peaks";
+import { mixRgb, unitOf, cachedPeakGain } from "./common";
 
 const DOT_GAP = 0.9;
 
@@ -32,7 +32,7 @@ export default defineMod({
     const maxHalf = (h / 2 - 12 * u) * (p.amplitude as number);
     const span = w - marginX * 2;
     const fragment = frame.wave.fragment;
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const values = smoothAmplitudes(scaled(amplitudes(sliceFragmentPeaks(frame.wave.peaks, fragment, bars)), gain), 0.3);
     const progress = fragmentProgress(frame.wave.progress, fragment);
     const level = lv.clamp(frame.audio.rms * 2.2, 0, 1);

@@ -4,7 +4,6 @@
 
 use kurbo::{Arc as KArc, BezPath, Point, RoundedRect, Shape, Vec2};
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::fonts::Fonts;
 
@@ -61,6 +60,7 @@ pub enum Item {
     /// Стирание линейным градиентом прозрачности (destination-out).
     Erase { path: BezPath, p0: Point, p1: Point, from: f32, to: f32 },
     Glyphs { face: u32, size: f32, color: Rgba, glyphs: Vec<(u16, f32, f32)> },
+    Image { image: std::sync::Arc<crate::images::Image>, rect: kurbo::Rect, opacity: f32 },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -122,17 +122,17 @@ struct StyleIn {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum CmdIn {
     Fill {
-        path: Vec<Value>,
+        path: (usize, usize),
         #[serde(flatten)]
         style: StyleIn,
     },
     Stroke {
-        path: Vec<Value>,
+        path: (usize, usize),
         #[serde(flatten)]
         style: StyleIn,
     },
     Erase {
-        path: Vec<Value>,
+        path: (usize, usize),
         x0: f32,
         y0: f32,
         x1: f32,
@@ -148,9 +148,18 @@ enum CmdIn {
         style: StyleIn,
     },
     Push {
-        path: Vec<Value>,
+        path: (usize, usize),
     },
     Pop,
+    Image {
+        src: String,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        #[serde(default = "one")]
+        opacity: f32,
+    },
 }
 
 fn linear_to_srgb8(c: f32) -> f32 {
@@ -244,10 +253,11 @@ fn round_rect(x: f64, y: f64, w: f64, h: f64, r: f64) -> RoundedRect {
     RoundedRect::new(x0, y0, x1, y1, r.max(0.0).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0))
 }
 
-/// Путь из плоского массива операций: M x y, L x y, A x1 y1 x2 y2 r, R x y w h r, Z.
+/// Путь из плоского массива: код операции и аргументы (1 M x y, 2 L x y, 3 arcTo x1 y1 x2 y2 r,
+/// 4 roundRect x y w h r, 5 arc x y r a0 a1 ccw, 6 quad cx cy x y, 7 close).
 /// Если путь — ровно один roundRect, он возвращается и отдельно (быстрые тени).
-fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
-    let num = |j: usize| ops.get(j).and_then(Value::as_f64).unwrap_or(0.0);
+fn build_path(ops: &[f64]) -> (BezPath, Option<RoundedRect>) {
+    let num = |j: usize| ops.get(j).copied().unwrap_or(0.0);
     let mut p = BezPath::new();
     let mut cur = Point::ZERO;
     let mut has = false;
@@ -256,20 +266,20 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
     let mut count = 0;
     while i < ops.len() {
         count += 1;
-        match ops[i].as_str().unwrap_or("") {
-            "M" => {
+        match ops[i] as u32 {
+            1 => {
                 cur = Point::new(num(i + 1), num(i + 2));
                 p.move_to(cur);
                 has = true;
                 i += 3;
             }
-            "L" => {
+            2 => {
                 cur = Point::new(num(i + 1), num(i + 2));
                 if has { p.line_to(cur) } else { p.move_to(cur) }
                 has = true;
                 i += 3;
             }
-            "A" => {
+            3 => {
                 let (p1, p2, r) = (Point::new(num(i + 1), num(i + 2)), Point::new(num(i + 3), num(i + 4)), num(i + 5));
                 if !has {
                     p.move_to(p1);
@@ -279,7 +289,7 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
                 cur = arc_to(&mut p, cur, p1, p2, r);
                 i += 6;
             }
-            "R" => {
+            4 => {
                 let rr = round_rect(num(i + 1), num(i + 2), num(i + 3), num(i + 4), num(i + 5));
                 p.extend(rr.path_elements(0.01));
                 only_rrect = Some(rr);
@@ -287,7 +297,7 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
                 has = true;
                 i += 6;
             }
-            "C" => {
+            5 => {
                 let (c, r, a0, a1, ccw) = (Point::new(num(i + 1), num(i + 2)), num(i + 3), num(i + 4), num(i + 5), num(i + 6) != 0.0);
                 let start = c + Vec2::new(r * a0.cos(), r * a0.sin());
                 if has { p.line_to(start) } else { p.move_to(start) }
@@ -308,7 +318,7 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
                 has = true;
                 i += 7;
             }
-            "Q" => {
+            6 => {
                 let (c1, to) = (Point::new(num(i + 1), num(i + 2)), Point::new(num(i + 3), num(i + 4)));
                 if !has {
                     p.move_to(c1);
@@ -318,7 +328,7 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
                 cur = to;
                 i += 5;
             }
-            "Z" => {
+            7 => {
                 p.close_path();
                 i += 1;
             }
@@ -330,13 +340,15 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
 
 impl DrawList {
     /// JSON из `__draw` -> типизированный список. Текст раскладывается в глифы здесь, на стороне мода.
-    pub fn parse(json: &str, fonts: &Fonts) -> Result<DrawList, String> {
+    /// `nums` — числа путей кадра (Float64Array из JS), команды ссылаются на них парой [смещение, длина].
+    pub fn parse(json: &str, nums: &[f64], fonts: &Fonts, images: &crate::images::ImageStore) -> Result<DrawList, String> {
         let cmds: Vec<CmdIn> = serde_json::from_str(json).map_err(|e| format!("список команд: {e}"))?;
+        let slice = |(at, len): (usize, usize)| nums.get(at..at.saturating_add(len)).unwrap_or(&[]);
         let mut items = Vec::with_capacity(cmds.len());
         for cmd in cmds {
             match cmd {
                 CmdIn::Fill { path, style } => {
-                    let (path, rrect) = build_path(&path);
+                    let (path, rrect) = build_path(slice(path));
                     let paint = style.paint();
                     let own = match &paint {
                         Paint::Solid(c) => c[3],
@@ -345,14 +357,19 @@ impl DrawList {
                     items.push(Item::Fill { path, shadow: style.shadow(own), paint, rrect });
                 }
                 CmdIn::Stroke { path, style } => {
-                    let (path, _) = build_path(&path);
+                    let (path, _) = build_path(slice(path));
                     let color = style.rgba();
                     items.push(Item::Stroke { path, color, width: style.width.unwrap_or(1.0), cap: style.cap(), join: style.join(), glow: style.shadow(color[3]) });
                 }
-                CmdIn::Push { path } => items.push(Item::PushClip { path: build_path(&path).0 }),
+                CmdIn::Push { path } => items.push(Item::PushClip { path: build_path(slice(path)).0 }),
+                CmdIn::Image { src, x, y, w, h, opacity } => {
+                    if let Some(image) = images.get(&src) {
+                        items.push(Item::Image { image, rect: kurbo::Rect::new(x, y, x + w, y + h), opacity: opacity.clamp(0.0, 1.0) });
+                    }
+                }
                 CmdIn::Pop => items.push(Item::PopClip),
                 CmdIn::Erase { path, x0, y0, x1, y1, from, to } => {
-                    let (path, _) = build_path(&path);
+                    let (path, _) = build_path(slice(path));
                     items.push(Item::Erase {
                         path,
                         p0: Point::new(x0 as f64, y0 as f64),

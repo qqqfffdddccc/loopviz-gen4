@@ -32,3 +32,13 @@ export function fadeEdges(g: Painter, size: { w: number; h: number }, edges: { l
   if (edges.top) g.erase(0, 0, w, edges.top, { x0: 0, y0: 0, x1: 0, y1: edges.top, from: 1, to: 0 });
   if (edges.bottom) g.erase(0, h - edges.bottom, w, edges.bottom, { x0: 0, y0: h, x1: 0, y1: h - edges.bottom, from: 1, to: 0 });
 }
+
+import { peakGain } from "../../../packages/modules-builtin/src/wave/peaks";
+
+let gainOf: { peaks: Float32Array; gain: number } | null = null;
+
+/** Усиление волны по пикам файла: пики между кадрами те же, поэтому считается один раз на файл. */
+export function cachedPeakGain(peaks: Float32Array): number {
+  if (gainOf?.peaks !== peaks) gainOf = { peaks, gain: peakGain(peaks) };
+  return gainOf.gain;
+}

@@ -120,3 +120,26 @@ pub fn export_cli(args: &[String]) -> Result<(), String> {
     let _ = handle.join();
     Ok(())
 }
+
+/// `--bench-scene [аудио] [midi]`: сколько стоит сборка кадра (JS модов и разбор списка команд) с каждым модулем.
+pub fn bench_scene(args: &[String]) -> Result<(), String> {
+    let fonts = Arc::new(Fonts::builtin());
+    let mut scene = SceneBuilder::new(fonts)?;
+    let (base, _) = spec_from_files(args.first().map(Path::new), args.get(1).map(Path::new), &mut scene)?;
+    let frames = 300;
+    for b in BUILTINS {
+        let manifest: Manifest = serde_json::from_str(b.manifest).map_err(|e| e.to_string())?;
+        let info = scene.inspect(b.source)?;
+        // Только этот модуль: остальные слоты пустые, чтобы мерить его один.
+        let mut spec = base.clone();
+        spec.modules.clear();
+        spec.modules.insert(info.slot, SlotModule { id: manifest.id.clone(), source: Arc::from(b.source), params: Default::default() });
+        let _ = scene.build(&spec, 0.0, 1080, 1920);
+        let start = std::time::Instant::now();
+        for i in 0..frames {
+            let _ = scene.build(&spec, i as f32 / 60.0, 1080, 1920);
+        }
+        println!("[bench] {:<26} {:.2} мс/кадр", manifest.id, start.elapsed().as_secs_f64() * 1000.0 / frames as f64);
+    }
+    Ok(())
+}

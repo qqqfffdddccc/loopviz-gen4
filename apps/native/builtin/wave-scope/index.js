@@ -78,6 +78,12 @@ function fadeEdges(g, size, edges) {
   if (edges.bottom)
     g.erase(0, h - edges.bottom, w, edges.bottom, { x0: 0, y0: h, x1: 0, y1: h - edges.bottom, from: 1, to: 0 });
 }
+var gainOf = null;
+function cachedPeakGain(peaks) {
+  if (gainOf?.peaks !== peaks)
+    gainOf = { peaks, gain: peakGain(peaks) };
+  return gainOf.gain;
+}
 
 // wave-scope.ts
 var COLUMNS = 360;
@@ -128,7 +134,7 @@ var wave_scope_default = defineMod({
     const lineWidth = Math.max(0.75, p.line * u);
     const win = p.window;
     const center = fragmentProgress(frame.wave.progress, frame.wave.fragment);
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const view = (offset) => scopeSamples(sliceWrappedPeaks(frame.wave.peaks, frame.wave.fragment, { from: center + offset - win / 2, to: center + offset + win / 2 }, COLUMNS), p.smooth, gain);
     g.line(0, mid, w, mid, { color: theme.ink, alpha: 0.16, width: Math.max(0.75, 1.5 * u) });
     const copies = Math.round(p.trail);

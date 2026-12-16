@@ -89,6 +89,12 @@ function unitOf(frame) {
 function mixRgb(a, b, k) {
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
+var gainOf = null;
+function cachedPeakGain(peaks) {
+  if (gainOf?.peaks !== peaks)
+    gainOf = { peaks, gain: peakGain(peaks) };
+  return gainOf.gain;
+}
 
 // wave-dots.ts
 var DOT_GAP = 0.9;
@@ -117,7 +123,7 @@ var wave_dots_default = defineMod({
     const maxHalf = (h / 2 - 12 * u) * p.amplitude;
     const span = w - marginX * 2;
     const fragment = frame.wave.fragment;
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const values = smoothAmplitudes(scaled(amplitudes(sliceFragmentPeaks(frame.wave.peaks, fragment, bars)), gain), 0.3);
     const progress = fragmentProgress(frame.wave.progress, fragment);
     const level = lv.clamp(frame.audio.rms * 2.2, 0, 1);

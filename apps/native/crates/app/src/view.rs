@@ -273,12 +273,14 @@ impl App {
                 c = c.push(text(e.description.clone()).size(11).color(Color::from_rgb8(0x77, 0x77, 0x77)));
             }
         }
-        if let Some(err) = self.scene.errors.get(&slot) {
+        if let Some(err) = self.scene_errors.get(&slot) {
             c = c.push(text(format!("ОШИБКА: {err}")).size(11).color(Color::from_rgb8(0xc0, 0x30, 0x30)));
         }
-        if let (Some(info), Some(id)) = (self.scene.info(slot), self.module_id(slot)) {
+        if let Some(id) = self.module_id(slot) {
             let values = self.project.modules.params(slot, &id);
-            c = c.push(self.params(&info.params, &values));
+            if let Some(e) = self.catalog.iter().find(|e| e.id == id) {
+                c = c.push(self.params(&e.params, &values));
+            }
             c = c.push(button(text("[↺] ПО УМОЛЧАНИЮ").size(SMALL)).on_press(Message::ResetParams));
         }
         container(scrollable(c).height(Length::Fill)).width(RIGHT).into()

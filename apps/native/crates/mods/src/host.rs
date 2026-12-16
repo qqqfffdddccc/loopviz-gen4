@@ -74,6 +74,7 @@ pub struct ModHost {
     _rt: Runtime,
     ctx: Context,
     pub fonts: Arc<Fonts>,
+    pub images: Arc<crate::images::ImageStore>,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -88,13 +89,17 @@ impl ModHost {
         rt.set_max_stack_size(4 << 20);
         let ctx = Context::full(&rt).map_err(err)?;
         let f = fonts.clone();
+        let images = Arc::new(crate::images::ImageStore::default());
+        let im = images.clone();
         ctx.with(|c| -> Result<(), String> {
             let measure = Function::new(c.clone(), move |font: String, size: f64, text: String| -> f64 { f.measure(&font, size as f32, &text) as f64 }).map_err(err)?;
             c.globals().set("__measure", measure).map_err(err)?;
+            let size = Function::new(c.clone(), move |src: String| -> Option<Vec<u32>> { im.get(&src).map(|i| vec![i.width, i.height]) }).map_err(err)?;
+            c.globals().set("__imageSize", size).map_err(err)?;
             c.eval::<(), _>(PRELUDE).catch(&c).map_err(err)?;
             Ok(())
         })?;
-        Ok(ModHost { _rt: rt, ctx, fonts })
+        Ok(ModHost { _rt: rt, ctx, fonts, images })
     }
 
     /// Выполняет модуль и регистрирует его под ключом. Слот берётся из кода мода и сверяется с ожидаемым.
@@ -154,8 +159,20 @@ impl ModHost {
                 Ok(SlotOutput::Shader { program: program.clone(), uniforms, arrays })
             }
             None => {
+                let t0 = std::time::Instant::now();
                 let json = self.call_mod("__draw", key, params_json, w, h)?;
-                Ok(SlotOutput::Draw(DrawList::parse(&json, &self.fonts)?))
+                let t1 = std::time::Instant::now();
+                // Числа путей читаются из Float64Array как срез памяти.
+                let nums: Vec<f64> = self.ctx.with(|c| -> Result<Vec<f64>, String> {
+                    let arr: rquickjs::TypedArray<f64> = c.globals().get("__drawNums").map_err(err)?;
+                    // SAFETY: пока срез жив, JS не выполняется: данные сразу копируются.
+                    Ok(unsafe { arr.as_slice() }.to_vec())
+                })?;
+                let list = DrawList::parse(&json, &nums, &self.fonts, &self.images)?;
+                if std::env::var_os("LOOPVIZ_PROFILE").is_some() {
+                    eprintln!("[profile] {key}: JS {:.2} мс, JSON {} КБ, разбор {:.2} мс", (t1 - t0).as_secs_f64() * 1e3, json.len() / 1024, t1.elapsed().as_secs_f64() * 1e3);
+                }
+                Ok(SlotOutput::Draw(list))
             }
         }
     }

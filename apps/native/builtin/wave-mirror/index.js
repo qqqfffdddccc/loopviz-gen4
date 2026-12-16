@@ -86,6 +86,12 @@ function scaled(values, gain) {
 function unitOf(frame) {
   return frame.size.h / 1920;
 }
+var gainOf = null;
+function cachedPeakGain(peaks) {
+  if (gainOf?.peaks !== peaks)
+    gainOf = { peaks, gain: peakGain(peaks) };
+  return gainOf.gain;
+}
 
 // wave-mirror.ts
 var wave_mirror_default = defineMod({
@@ -109,7 +115,7 @@ var wave_mirror_default = defineMod({
     const half = (h / 2 - 12 * u) * p.amplitude;
     const span = w - marginX * 2;
     const fragment = frame.wave.fragment;
-    const gain = peakGain(frame.wave.peaks);
+    const gain = cachedPeakGain(frame.wave.peaks);
     const values = smoothAmplitudes(scaled(amplitudes(sliceFragmentPeaks(frame.wave.peaks, fragment, columns)), gain), p.smooth);
     const xAt = (i) => marginX + i / (columns - 1) * span;
     const outline = () => {

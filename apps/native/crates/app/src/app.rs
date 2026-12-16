@@ -23,6 +23,7 @@ use crate::catalog::{self, CatalogEntry, ModProblem};
 use crate::player::Player;
 use crate::preview;
 use crate::waveform::WaveMessage;
+use crate::worker::{self, Reply, Request, SceneWorker};
 
 pub const ASPECT: f32 = 9.0 / 16.0;
 pub const LEFT: f32 = 330.0;
@@ -113,6 +114,7 @@ pub enum Message {
     ReloadMods,
     RevealMods,
     // служебное
+    SceneReady(Arc<Reply>),
     Tick,
     Poll,
     Window(window::Event),
@@ -159,7 +161,12 @@ pub struct App {
     pub catalog: Vec<CatalogEntry>,
     pub mod_problems: Vec<ModProblem>,
     pending_replace: Option<PathBuf>,
-    pub scene: SceneBuilder,
+    /// Хост для чтения модов в каталог (в потоке интерфейса, только при загрузке каталога).
+    inspector: SceneBuilder,
+    worker: SceneWorker,
+    scene_busy: bool,
+    scene_pending: bool,
+    pub scene_errors: HashMap<Slot, String>,
     pub spec: SceneSpec,
     pub clip: Option<Arc<Clip>>,
     pub analysis: Option<Arc<Analysis>>,
@@ -198,8 +205,9 @@ fn autosave_file() -> PathBuf {
 impl App {
     pub fn boot() -> (App, Task<Message>) {
         let fonts = Arc::new(Fonts::builtin());
-        let mut scene = SceneBuilder::new(fonts).expect("хост модов");
-        let (catalog, mod_problems) = catalog::load(&mut scene);
+        let mut inspector = SceneBuilder::new(fonts.clone()).expect("хост модов");
+        let (catalog, mod_problems) = catalog::load(&mut inspector);
+        let worker = SceneWorker::spawn(fonts);
         let recent: Vec<PathBuf> = std::fs::read_to_string(recent_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let mut app = App {
             project: Project::default(),
@@ -210,7 +218,11 @@ impl App {
             catalog,
             mod_problems,
             pending_replace: None,
-            scene,
+            inspector,
+            worker,
+            scene_busy: false,
+            scene_pending: false,
+            scene_errors: HashMap::new(),
             spec: SceneSpec::default(),
             clip: None,
             analysis: None,
@@ -318,13 +330,16 @@ impl App {
         self.player.as_ref().is_some_and(|p| p.is_playing())
     }
 
+    /// Просит у потока сцены новый кадр; пока предыдущий не готов, запрос откладывается.
     fn rebuild(&mut self) {
+        if self.scene_busy {
+            self.scene_pending = true;
+            return;
+        }
         let (w, h) = self.preview_size();
-        let start = Instant::now();
-        let frame = self.scene.build(&self.spec, self.time(), w, h);
-        self.fps.build_ms += start.elapsed().as_secs_f64() * 1000.0;
-        self.fps.built += 1;
-        self.frame = Some(Arc::new(frame));
+        self.worker.request(Request { spec: self.spec.clone(), t: self.time(), w, h });
+        self.scene_busy = true;
+        self.scene_pending = false;
     }
 
     // ---------- проект ----------
@@ -803,13 +818,33 @@ impl App {
                 }
             }
             Message::ReloadMods => {
-                let (c, p) = catalog::load(&mut self.scene);
+                let (c, p) = catalog::load(&mut self.inspector);
                 self.catalog = c;
                 self.mod_problems = p;
                 // Слоты с модами пользователя перечитываются: источник мог измениться.
                 self.sync();
             }
             Message::RevealMods => catalog::reveal(&catalog::mods_dir()),
+            Message::SceneReady(reply) => {
+                self.frame = Some(reply.frame.clone());
+                self.scene_errors = reply.errors.clone();
+                self.fps.build_ms += reply.build_ms;
+                self.fps.built += 1;
+                self.scene_busy = false;
+                // Кадр показан; если за это время что-то менялось, нужен следующий.
+                if !self.scene_pending && !self.playing() {
+                    return Task::none();
+                }
+                if !self.playing() {
+                    self.rebuild();
+                    return Task::none();
+                }
+                // При воспроизведении следующий кадр запрашивает тик.
+                if self.scene_pending {
+                    self.rebuild();
+                }
+                return Task::none();
+            }
             Message::Tick => self.report_fps(),
             Message::Poll => {
                 self.poll_export();
@@ -889,7 +924,7 @@ impl App {
             iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) if status == iced::event::Status::Ignored => Some(Message::Key(key)),
             _ => None,
         });
-        let mut subs = vec![events, iced::time::every(Duration::from_millis(200)).map(|_| Message::Poll)];
+        let mut subs = vec![events, iced::time::every(Duration::from_millis(200)).map(|_| Message::Poll), worker::replies(Message::SceneReady)];
         if self.playing() {
             subs.push(window::frames().map(|_| Message::Tick));
         }
