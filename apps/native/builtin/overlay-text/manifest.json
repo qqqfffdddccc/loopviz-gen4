@@ -1,0 +1,9 @@
+{
+  "id": "builtin.overlay.text",
+  "name": "Text Layer",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Название, артист и темп поверх кадра"
+}

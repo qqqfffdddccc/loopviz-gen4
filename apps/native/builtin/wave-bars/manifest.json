@@ -1,0 +1,9 @@
+{
+  "id": "builtin.wave.bars",
+  "name": "Rounded Bars",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Скруглённые столбики спектра"
+}

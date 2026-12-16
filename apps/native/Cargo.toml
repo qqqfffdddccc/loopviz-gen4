@@ -1,0 +1,38 @@
+# Нативный LoopViz: iced + wgpu + vello + QuickJS.
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/mods", "crates/render", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+loopviz-core = { path = "crates/core" }
+loopviz-mods = { path = "crates/mods" }
+loopviz-render = { path = "crates/render" }
+iced = { version = "0.14", features = ["wgpu", "advanced", "tokio", "image"] }
+wgpu = "27"
+vello = "0.7"
+rquickjs = { version = "0.15", features = ["loader"] }
+naga = { version = "27", features = ["glsl-in", "wgsl-out"] }
+symphonia = { version = "0.6", features = ["all-codecs", "all-formats"] }
+cpal = "0.18"
+rustfft = "6.4"
+midly = "0.5"
+ttf-parser = "0.25"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+kurbo = "0.13"
+bytemuck = { version = "1", features = ["derive"] }
+rfd = "0.18"
+tokio = { version = "1", features = ["rt", "time"] }
+
+[profile.release]
+debug = false
+
+# Отладочная сборка с оптимизированными зависимостями: декодирование, FFT и vello иначе слишком медленные.
+[profile.dev.package."*"]
+opt-level = 3
