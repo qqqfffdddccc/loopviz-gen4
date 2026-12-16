@@ -1,4 +1,5 @@
-// ../../packages/modules-builtin/src/overlay/layout.ts
+// Собрано build.ts из builtin-src/overlay-text.ts. Не править вручную.
+// ../../../packages/modules-builtin/src/overlay/layout.ts
 var OVERLAY_POSITIONS = ["ЛЕВО ВЕРХ", "ПРАВО ВЕРХ", "ЛЕВО НИЗ", "ПРАВО НИЗ", "ЦЕНТР"];
 function anchorFor(position, frame, block, margin) {
   switch (position) {
@@ -43,12 +44,12 @@ function metaLine(bpm, key) {
   return [bpm ? `${bpm} BPM` : "", key.trim()].filter(Boolean).join("  /  ");
 }
 
-// builtin-src/common.ts
+// common.ts
 function unitOf(frame) {
   return frame.size.h / 1920;
 }
 
-// builtin-src/overlay-text.ts
+// overlay-text.ts
 var MARGIN = 64;
 var LINE_GAP = 0.9;
 function buildLines(p, bpm, px) {

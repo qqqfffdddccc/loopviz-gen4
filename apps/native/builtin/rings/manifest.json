@@ -1,0 +1,10 @@
+{
+  "id": "builtin.hero.rings",
+  "name": "Halo Rings",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Кольца на ударах (старый модуль)",
+  "hidden": true
+}

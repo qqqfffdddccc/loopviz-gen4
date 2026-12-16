@@ -1,0 +1,9 @@
+{
+  "id": "builtin.wave.dots",
+  "name": "Dot Bars",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Столбики из точек с пульсом у плейхеда"
+}

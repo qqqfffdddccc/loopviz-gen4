@@ -1,0 +1,9 @@
+{
+  "id": "builtin.wave.scope",
+  "name": "Scope",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Осциллограф со шлейфом и свечением"
+}

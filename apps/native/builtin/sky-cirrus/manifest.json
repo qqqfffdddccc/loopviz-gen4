@@ -1,0 +1,9 @@
+{
+  "id": "builtin.hero.sky-cirrus",
+  "name": "CIRRUS",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Перистые облака, которые несёт ветер ритма"
+}

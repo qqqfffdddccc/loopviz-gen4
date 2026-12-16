@@ -1,4 +1,5 @@
-// ../../packages/modules-builtin/src/midi/note-math.ts
+// Собрано build.ts из builtin-src/midi-roll.ts. Не править вручную.
+// ../../../packages/modules-builtin/src/midi/note-math.ts
 var MIN_PITCH_ROWS = 12;
 function fitPitchRange(range, padding, minRows = MIN_PITCH_ROWS) {
   const pad = Math.max(0, Math.round(padding));
@@ -29,7 +30,7 @@ function noteHeat(note, t, tail) {
   return held * fadeOut(t - note.end, tail);
 }
 
-// builtin-src/common.ts
+// common.ts
 function unitOf(frame) {
   return frame.size.h / 1920;
 }
@@ -37,7 +38,7 @@ function mixRgb(a, b, k) {
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
-// builtin-src/midi-roll.ts
+// midi-roll.ts
 var INK_ALPHA_MIN = 0.2;
 var INK_ALPHA_VELOCITY = 0.3;
 var midi_roll_default = defineMod({

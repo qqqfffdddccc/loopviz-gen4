@@ -1,0 +1,9 @@
+{
+  "id": "builtin.midi.circle",
+  "name": "Pitch Circle",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Ноты на круге квинт"
+}

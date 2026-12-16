@@ -11,4 +11,5 @@ wgpu.workspace = true
 vello.workspace = true
 bytemuck.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 pollster = "0.4"

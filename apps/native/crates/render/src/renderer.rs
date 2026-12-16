@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use loopviz_core::layout::Slot;
-use loopviz_mods::drawlist::{DrawList, Item};
+use loopviz_mods::drawlist::{Cap, DrawList, Item, Join};
 use loopviz_mods::fonts::Fonts;
 use vello::kurbo::{BezPath, Rect as KRect, Shape};
 
@@ -49,10 +49,10 @@ fn placeholder(w: f32, h: f32) -> DrawList {
         let mut p = BezPath::new();
         p.move_to((x, h as f64));
         p.line_to((x + h as f64, 0.0));
-        items.push(Item::Stroke { path: p, color: [0.3, 0.3, 0.3, 0.35], width: 1.5 });
+        items.push(Item::Stroke { path: p, color: [0.3, 0.3, 0.3, 0.35], width: 1.5, cap: Cap::Butt, join: Join::Miter, glow: None });
         x += step;
     }
-    items.push(Item::Stroke { path: KRect::new(1.0, 1.0, w as f64 - 1.0, h as f64 - 1.0).to_path(0.1), color: [0.3, 0.3, 0.3, 0.6], width: 2.0 });
+    items.push(Item::Stroke { path: KRect::new(1.0, 1.0, w as f64 - 1.0, h as f64 - 1.0).to_path(0.1), color: [0.3, 0.3, 0.3, 0.6], width: 2.0, cap: Cap::Butt, join: Join::Miter, glow: None });
     DrawList { items }
 }
 

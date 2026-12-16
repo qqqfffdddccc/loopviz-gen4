@@ -1,4 +1,61 @@
-// ../../packages/modules-builtin/src/hero/sky/glsl.ts
+// Собрано build.ts из packages/modules-builtin/src/hero/sky/halo.ts. Не править вручную.
+// shim/define-hero.ts
+function floatUniform(value = 0) {
+  return { value };
+}
+function loopPhase(bar, loopBars) {
+  const cycles = bar / Math.max(1, Math.round(loopBars));
+  return cycles - Math.floor(cycles);
+}
+var HERO_COORD = `
+vec2 heroCoord() {
+  return (vUv - vec2(0.5)) * vec2(uAspect, 1.0);
+}
+`;
+function splitUniforms(fragment) {
+  const defines = new Map;
+  for (const m of fragment.matchAll(/#define\s+(\w+)\s+([\w.]+)/g))
+    defines.set(m[1], m[2]);
+  const types = {};
+  const body = fragment.replace(/^[ \t]*uniform\s+(\w+)\s+(\w+)\s*(?:\[\s*(\w+)\s*\])?\s*;[ \t]*$/gm, (_all, type, name, size) => {
+    types[name] = size ? `${type}[${defines.get(size) ?? size}]` : type;
+    return "";
+  });
+  return { types, body };
+}
+function plain(v) {
+  if (typeof v === "number" || typeof v === "boolean")
+    return v;
+  if (ArrayBuffer.isView(v))
+    return Array.from(v);
+  if (Array.isArray(v))
+    return v.flatMap((x) => plain(x));
+  if (v && typeof v === "object" && "x" in v) {
+    const o = v;
+    return [o.x, o.y, o.z, o.w].filter((c) => c !== undefined);
+  }
+  return 0;
+}
+function defineHero(spec) {
+  const { types, body } = splitUniforms(spec.fragment);
+  let instance = null;
+  return defineMod({
+    slot: "hero",
+    name: spec.meta.name,
+    params: spec.meta.params,
+    shader: { fragment: HERO_COORD + body, uniforms: types },
+    update(frame, values, size) {
+      instance ??= spec.setup();
+      instance.update(frame, values, { w: size.w, h: size.h, aspect: size.w / Math.max(1, size.h) });
+      const out = {};
+      for (const [name, u] of Object.entries(instance.uniforms))
+        out[name] = plain(u.value);
+      return out;
+    }
+  });
+}
+
+// ../../../packages/modules-builtin/src/hero/sky/glsl.ts
 var SKY_GLSL = `
 // depth 0: бледное, почти белое небо; depth 1: глубокое дневное.
 vec3 skyZenith(float depth) {
@@ -31,7 +88,7 @@ vec3 skyCloudLit() {
 }
 `;
 
-// ../../packages/modules-builtin/src/hero/ring-schedule.ts
+// ../../../packages/modules-builtin/src/hero/ring-schedule.ts
 var LOOKBACK_SEC = 0.05;
 var MIN_GAP_SEC = 0.12;
 var ABSOLUTE_FLUX_FLOOR = 0.015;
@@ -144,7 +201,7 @@ function beatRings(beat, bpm, lifeSec, beatsPerBar, max) {
   return rings;
 }
 
-// ../../packages/modules-builtin/src/hero/sky/halo-pulse.ts
+// ../../../packages/modules-builtin/src/hero/sky/halo-pulse.ts
 var BEATS_PER_BAR = 4;
 var BEAT_WEIGHT = 0.5;
 var BEAT_DECAY = 6;
@@ -259,27 +316,33 @@ function scheduleShockwaves(frame, cache, life = SHOCKWAVE_LIFE_SEC, max = SHOCK
   return beatRings(frame.beat, frame.bpm, life, BEATS_PER_BAR, max);
 }
 
-// builtin-src/common.ts
-var heroCoordGlsl = `
-vec2 heroCoord() {
-  return (vUv - vec2(0.5)) * vec2(uAspect, 1.0);
-}
-`;
-function loopPhase(bar, loopBars) {
-  const cycles = bar / Math.max(1, Math.round(loopBars));
-  return cycles - Math.floor(cycles);
-}
-
-// builtin-src/sky-halo.ts
+// ../../../packages/modules-builtin/src/hero/sky/halo.ts
 var LOOP_BARS = 4;
+var MOTES = 20;
 var BASE_CORE_R = 0.035;
 var BASE_HALO_R = 0.3;
 var FRAGMENT = `
-${heroCoordGlsl}
 ${SKY_GLSL}
-
-#define MOTES 20
-#define SW 4
+#define MOTES ${MOTES}
+#define SW ${SHOCKWAVE_MAX}
+uniform float uTheta;
+uniform float uDepth;
+uniform float uSunY;
+uniform float uHaloR;
+uniform float uHaloI;
+uniform float uDogsI;
+uniform float uPillar;
+uniform float uHaze;
+uniform float uGlowK;
+uniform float uCoreR;
+uniform float uFlick;
+uniform float uSoft;
+uniform float uBloom;
+uniform float uWobble;
+uniform float uKick;
+uniform float uSwR[SW];
+uniform float uSwW[SW];
+uniform float uSwA[SW];
 
 vec3 spectrum(float t) {
   return 0.5 + 0.5 * cos(TAU * (t + vec3(0.0, 0.33, 0.67)));
@@ -495,73 +558,73 @@ void main() {
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
-var shockCache = createShockwaveCache();
-var shock = { radius: new Float32Array(SHOCKWAVE_MAX), width: new Float32Array(SHOCKWAVE_MAX), alpha: new Float32Array(SHOCKWAVE_MAX) };
-var sky_halo_default = defineMod({
-  slot: "hero",
-  name: "HALO SUN",
-  params: {
-    depth: { kind: "slider", label: "ГЛУБИНА НЕБА", min: 0, max: 1, step: 0.01, default: 0.8 },
-    sunHeight: { kind: "slider", label: "ВЫСОТА СОЛНЦА", min: -0.2, max: 0.3, step: 0.01, default: 0.1 },
-    halo: { kind: "slider", label: "СИЛА ГАЛО", min: 0, max: 1, step: 0.01, default: 0.7 },
-    pillar: { kind: "slider", label: "СТОЛБ СВЕТА", min: 0, max: 1, step: 0.01, default: 0.6 },
-    haze: { kind: "slider", label: "ПЕРИСТАЯ ДЫМКА", min: 0, max: 1, step: 0.01, default: 0.35 },
-    glow: { kind: "slider", label: "СВЕЧЕНИЕ", min: 0, max: 1, step: 0.01, default: 0.6 },
-    react: { kind: "slider", label: "РЕАКЦИЯ НА МУЗЫКУ", min: 0, max: 1, step: 0.01, default: 0.8 }
-  },
-  shader: {
-    fragment: FRAGMENT,
-    uniforms: {
-      uTheta: "float",
-      uDepth: "float",
-      uSunY: "float",
-      uHaloR: "float",
-      uHaloI: "float",
-      uDogsI: "float",
-      uPillar: "float",
-      uHaze: "float",
-      uGlowK: "float",
-      uCoreR: "float",
-      uFlick: "float",
-      uSoft: "float",
-      uBloom: "float",
-      uWobble: "float",
-      uKick: "float",
-      uSwR: "float[4]",
-      uSwW: "float[4]",
-      uSwA: "float[4]"
-    }
-  },
-  update(frame, values, view) {
-    const r = values.react;
-    const drive = haloDrive(frame.audio, frame.beat, r);
-    const { kick, level } = drive;
-    const aspect = view.w / Math.max(1, view.h);
-    const haloR = BASE_HALO_R * Math.min(1, aspect * 1.3) * drive.ringScale;
-    const births = scheduleShockwaves(frame, shockCache);
-    fillShockwaves(births, haloR, 0.3 + 0.7 * r, shock);
+var params = {
+  depth: { kind: "slider", label: "ГЛУБИНА НЕБА", min: 0, max: 1, step: 0.01, default: 0.8 },
+  sunHeight: { kind: "slider", label: "ВЫСОТА СОЛНЦА", min: -0.2, max: 0.3, step: 0.01, default: 0.1 },
+  halo: { kind: "slider", label: "СИЛА ГАЛО", min: 0, max: 1, step: 0.01, default: 0.7 },
+  pillar: { kind: "slider", label: "СТОЛБ СВЕТА", min: 0, max: 1, step: 0.01, default: 0.6 },
+  haze: { kind: "slider", label: "ПЕРИСТАЯ ДЫМКА", min: 0, max: 1, step: 0.01, default: 0.35 },
+  glow: { kind: "slider", label: "СВЕЧЕНИЕ", min: 0, max: 1, step: 0.01, default: 0.6 },
+  react: { kind: "slider", label: "РЕАКЦИЯ НА МУЗЫКУ", min: 0, max: 1, step: 0.01, default: 0.8 }
+};
+var skyHalo = defineHero({
+  meta: { id: "builtin.hero.sky-halo", name: "HALO SUN", params },
+  fragment: FRAGMENT,
+  setup() {
+    const shockCache = createShockwaveCache();
+    const uniforms = {
+      uTheta: floatUniform(),
+      uDepth: floatUniform(0.35),
+      uSunY: floatUniform(0.1),
+      uHaloR: floatUniform(BASE_HALO_R),
+      uHaloI: floatUniform(),
+      uDogsI: floatUniform(),
+      uPillar: floatUniform(),
+      uHaze: floatUniform(),
+      uGlowK: floatUniform(1),
+      uCoreR: floatUniform(BASE_CORE_R),
+      uFlick: floatUniform(),
+      uSoft: floatUniform(0.6),
+      uBloom: floatUniform(1),
+      uWobble: floatUniform(),
+      uKick: floatUniform(),
+      uSwR: { value: new Float32Array(SHOCKWAVE_MAX) },
+      uSwW: { value: new Float32Array(SHOCKWAVE_MAX) },
+      uSwA: { value: new Float32Array(SHOCKWAVE_MAX) }
+    };
+    const shock = { radius: uniforms.uSwR.value, width: uniforms.uSwW.value, alpha: uniforms.uSwA.value };
     return {
-      uTheta: loopPhase(frame.bar, LOOP_BARS) * Math.PI * 2,
-      uDepth: values.depth,
-      uSunY: values.sunHeight,
-      uHaloR: haloR,
-      uHaloI: Math.min(1.5, values.halo * (0.6 + 0.9 * r * kick)),
-      uDogsI: Math.min(1.6, values.halo * (0.45 + 1.1 * r * kick)),
-      uPillar: values.pillar,
-      uHaze: values.haze,
-      uGlowK: 0.8 + r * (0.8 * level + 0.5 * kick),
-      uCoreR: BASE_CORE_R * drive.coreScale,
-      uFlick: drive.sparkle,
-      uSoft: values.glow,
-      uBloom: drive.bloom,
-      uWobble: 0.012 * (0.4 + 0.6 * values.glow),
-      uKick: kick * r,
-      uSwR: Array.from(shock.radius),
-      uSwW: Array.from(shock.width),
-      uSwA: Array.from(shock.alpha)
+      uniforms,
+      update: (frame, values, view) => {
+        const u = uniforms;
+        const r = values.react;
+        const drive = haloDrive(frame.audio, frame.beat, r);
+        const { kick, level } = drive;
+        const haloR = BASE_HALO_R * Math.min(1, view.aspect * 1.3) * drive.ringScale;
+        u.uTheta.value = loopPhase(frame.bar, LOOP_BARS) * Math.PI * 2;
+        u.uDepth.value = values.depth;
+        u.uSunY.value = values.sunHeight;
+        u.uHaloR.value = haloR;
+        u.uHaloI.value = Math.min(1.5, values.halo * (0.6 + 0.9 * r * kick));
+        u.uDogsI.value = Math.min(1.6, values.halo * (0.45 + 1.1 * r * kick));
+        u.uPillar.value = values.pillar;
+        u.uHaze.value = values.haze;
+        u.uGlowK.value = 0.8 + r * (0.8 * level + 0.5 * kick);
+        u.uCoreR.value = BASE_CORE_R * drive.coreScale;
+        u.uFlick.value = drive.sparkle;
+        u.uSoft.value = values.glow;
+        u.uBloom.value = drive.bloom;
+        u.uWobble.value = 0.012 * (0.4 + 0.6 * values.glow);
+        u.uKick.value = kick * r;
+        const births = scheduleShockwaves(frame, shockCache);
+        fillShockwaves(births, haloR, 0.3 + 0.7 * r, shock);
+      }
     };
   }
 });
+
+// .gen/sky-halo.ts
+var sky_halo_default = skyHalo;
 export {
   sky_halo_default as default
 };

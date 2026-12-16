@@ -18,10 +18,46 @@ pub struct Shadow {
     pub sigma: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cap {
+    Butt,
+    Round,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Join {
+    Miter,
+    Round,
+    Bevel,
+}
+
+#[derive(Clone, Debug)]
+pub enum GradientKind {
+    Linear { p0: Point, p1: Point },
+    Radial { center: Point, radius: f64 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Gradient {
+    pub kind: GradientKind,
+    /// (смещение 0..1, цвет).
+    pub stops: Vec<(f32, Rgba)>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Paint {
+    Solid(Rgba),
+    Gradient(Gradient),
+}
+
 #[derive(Clone, Debug)]
 pub enum Item {
-    Fill { path: BezPath, color: Rgba, shadow: Option<Shadow>, rrect: Option<RoundedRect> },
-    Stroke { path: BezPath, color: Rgba, width: f32 },
+    Fill { path: BezPath, paint: Paint, shadow: Option<Shadow>, rrect: Option<RoundedRect> },
+    Stroke { path: BezPath, color: Rgba, width: f32, cap: Cap, join: Join, glow: Option<Shadow> },
+    /// Начало обрезки: всё до PopClip рисуется внутри пути.
+    PushClip { path: BezPath },
+    PopClip,
     /// Стирание линейным градиентом прозрачности (destination-out).
     Erase { path: BezPath, p0: Point, p1: Point, from: f32, to: f32 },
     Glyphs { face: u32, size: f32, color: Rgba, glyphs: Vec<(u16, f32, f32)> },
@@ -45,12 +81,36 @@ fn one() -> f32 {
     1.0
 }
 
+#[derive(Deserialize)]
+struct GradientIn {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    x0: f64,
+    #[serde(default)]
+    y0: f64,
+    #[serde(default)]
+    x1: f64,
+    #[serde(default)]
+    y1: f64,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    r: f64,
+    stops: Vec<(f32, [f32; 3], f32)>,
+}
+
 #[derive(Deserialize, Default)]
 struct StyleIn {
     color: Option<[f32; 3]>,
     alpha: Option<f32>,
     opacity: Option<f32>,
     width: Option<f32>,
+    cap: Option<String>,
+    join: Option<String>,
+    gradient: Option<GradientIn>,
     shadow: Option<ShadowIn>,
     font: Option<String>,
     size: Option<f32>,
@@ -87,6 +147,10 @@ enum CmdIn {
         #[serde(flatten)]
         style: StyleIn,
     },
+    Push {
+        path: Vec<Value>,
+    },
+    Pop,
 }
 
 fn linear_to_srgb8(c: f32) -> f32 {
@@ -102,6 +166,41 @@ fn css(rgb: [f32; 3], alpha: f32, opacity: f32) -> Rgba {
 impl StyleIn {
     fn rgba(&self) -> Rgba {
         css(self.color.unwrap_or([0.0; 3]), self.alpha.unwrap_or(1.0), self.opacity.unwrap_or(1.0))
+    }
+
+    fn paint(&self) -> Paint {
+        let Some(g) = &self.gradient else { return Paint::Solid(self.rgba()) };
+        let opacity = self.opacity.unwrap_or(1.0);
+        let kind = match g.kind.as_str() {
+            "radial" => GradientKind::Radial { center: Point::new(g.x, g.y), radius: g.r.max(1e-3) },
+            _ => GradientKind::Linear { p0: Point::new(g.x0, g.y0), p1: Point::new(g.x1, g.y1) },
+        };
+        Paint::Gradient(Gradient { kind, stops: g.stops.iter().map(|(o, rgb, a)| (o.clamp(0.0, 1.0), css(*rgb, *a, opacity))).collect() })
+    }
+
+    fn shadow(&self, own_alpha: f32) -> Option<Shadow> {
+        self.shadow.as_ref().filter(|s| s.blur > 0.0 && s.alpha > 0.0).map(|s| {
+            let mut c = css(s.color, s.alpha, 1.0);
+            // Тень канваса берёт альфу самой фигуры.
+            c[3] *= own_alpha;
+            Shadow { color: c, sigma: s.blur / 2.0 }
+        })
+    }
+
+    fn cap(&self) -> Cap {
+        match self.cap.as_deref() {
+            Some("round") => Cap::Round,
+            Some("square") => Cap::Square,
+            _ => Cap::Butt,
+        }
+    }
+
+    fn join(&self) -> Join {
+        match self.join.as_deref() {
+            Some("round") => Join::Round,
+            Some("bevel") => Join::Bevel,
+            _ => Join::Miter,
+        }
     }
 }
 
@@ -188,6 +287,37 @@ fn build_path(ops: &[Value]) -> (BezPath, Option<RoundedRect>) {
                 has = true;
                 i += 6;
             }
+            "C" => {
+                let (c, r, a0, a1, ccw) = (Point::new(num(i + 1), num(i + 2)), num(i + 3), num(i + 4), num(i + 5), num(i + 6) != 0.0);
+                let start = c + Vec2::new(r * a0.cos(), r * a0.sin());
+                if has { p.line_to(start) } else { p.move_to(start) }
+                // Канвас: при обходе на полный круг и больше рисуется ровно окружность.
+                let tau = std::f64::consts::TAU;
+                let mut sweep = a1 - a0;
+                if !ccw {
+                    if sweep >= tau { sweep = tau } else { sweep = sweep.rem_euclid(tau) }
+                } else if -sweep >= tau {
+                    sweep = -tau
+                } else {
+                    sweep = -((-sweep).rem_euclid(tau))
+                }
+                if r > 0.0 && sweep != 0.0 {
+                    arc(&mut p, c, r, a0, sweep);
+                }
+                cur = c + Vec2::new(r * (a0 + sweep).cos(), r * (a0 + sweep).sin());
+                has = true;
+                i += 7;
+            }
+            "Q" => {
+                let (c1, to) = (Point::new(num(i + 1), num(i + 2)), Point::new(num(i + 3), num(i + 4)));
+                if !has {
+                    p.move_to(c1);
+                    has = true;
+                }
+                p.quad_to(c1, to);
+                cur = to;
+                i += 5;
+            }
             "Z" => {
                 p.close_path();
                 i += 1;
@@ -207,19 +337,20 @@ impl DrawList {
             match cmd {
                 CmdIn::Fill { path, style } => {
                     let (path, rrect) = build_path(&path);
-                    let color = style.rgba();
-                    let shadow = style.shadow.as_ref().filter(|s| s.blur > 0.0 && s.alpha > 0.0).map(|s| {
-                        let mut c = css(s.color, s.alpha, 1.0);
-                        // Тень канваса берёт альфу самой фигуры.
-                        c[3] *= color[3];
-                        Shadow { color: c, sigma: s.blur / 2.0 }
-                    });
-                    items.push(Item::Fill { path, color, shadow, rrect });
+                    let paint = style.paint();
+                    let own = match &paint {
+                        Paint::Solid(c) => c[3],
+                        Paint::Gradient(_) => 1.0,
+                    };
+                    items.push(Item::Fill { path, shadow: style.shadow(own), paint, rrect });
                 }
                 CmdIn::Stroke { path, style } => {
                     let (path, _) = build_path(&path);
-                    items.push(Item::Stroke { path, color: style.rgba(), width: style.width.unwrap_or(1.0) });
+                    let color = style.rgba();
+                    items.push(Item::Stroke { path, color, width: style.width.unwrap_or(1.0), cap: style.cap(), join: style.join(), glow: style.shadow(color[3]) });
                 }
+                CmdIn::Push { path } => items.push(Item::PushClip { path: build_path(&path).0 }),
+                CmdIn::Pop => items.push(Item::PopClip),
                 CmdIn::Erase { path, x0, y0, x1, y1, from, to } => {
                     let (path, _) = build_path(&path);
                     items.push(Item::Erase {

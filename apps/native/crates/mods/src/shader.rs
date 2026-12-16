@@ -69,7 +69,12 @@ vec2 rot2(vec2 p, float a) {
 pub struct Field {
     pub name: String,
     pub offset: u32,
+    /// Число элементов массива (None для одиночного значения).
     pub array: Option<usize>,
+    /// Компонент в элементе (1 для float, 4 для vec4).
+    pub components: usize,
+    /// Шаг элемента массива в байтах.
+    pub stride: u32,
 }
 
 /// Готовая к рендеру программа мода.
@@ -112,11 +117,15 @@ fn struct_fields(module: &naga::Module, space: impl Fn(naga::AddressSpace) -> bo
     let fields = members
         .iter()
         .map(|m| {
-            let array = match &module.types[m.ty].inner {
-                naga::TypeInner::Array { size: naga::ArraySize::Constant(n), .. } => Some(n.get() as usize),
-                _ => None,
+            let comps = |inner: &naga::TypeInner| match inner {
+                naga::TypeInner::Vector { size, .. } => *size as usize,
+                _ => 1,
             };
-            Field { name: m.name.clone().unwrap_or_default(), offset: m.offset, array }
+            let (array, components, stride) = match &module.types[m.ty].inner {
+                naga::TypeInner::Array { base, size: naga::ArraySize::Constant(n), stride } => (Some(n.get() as usize), comps(&module.types[*base].inner), *stride),
+                other => (None, comps(other), 0),
+            };
+            Field { name: m.name.clone().unwrap_or_default(), offset: m.offset, array, components, stride }
         })
         .collect();
     Ok((fields, (*span as u64).div_ceil(16).max(1) * 16))
@@ -158,11 +167,18 @@ impl ShaderProgram {
             let mut bytes = vec![0u8; size as usize];
             for f in fields {
                 let nums = value(&f.name);
-                let count = f.array.unwrap_or(nums.len().min(4));
-                for (i, v) in nums.iter().take(count).enumerate() {
-                    let o = f.offset as usize + i * 4;
-                    if o + 4 <= bytes.len() {
-                        bytes[o..o + 4].copy_from_slice(&v.to_le_bytes());
+                let (elements, stride) = match f.array {
+                    Some(n) => (n, f.stride as usize),
+                    None => (1, 0),
+                };
+                // Значения идут подряд: элемент за элементом по `components` чисел.
+                for e in 0..elements {
+                    for c in 0..f.components {
+                        let Some(v) = nums.get(e * f.components + c) else { break };
+                        let o = f.offset as usize + e * stride + c * 4;
+                        if o + 4 <= bytes.len() {
+                            bytes[o..o + 4].copy_from_slice(&v.to_le_bytes());
+                        }
                     }
                 }
             }

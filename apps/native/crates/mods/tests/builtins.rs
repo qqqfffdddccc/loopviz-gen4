@@ -19,6 +19,11 @@ fn midi() -> MidiQuery {
 }
 
 #[test]
+fn all_sixteen_builtins_are_embedded() {
+    assert_eq!(BUILTINS.len(), 16);
+}
+
+#[test]
 fn builtins_load_and_render() {
     let fonts = Arc::new(Fonts::builtin());
     let host = ModHost::new(fonts).unwrap();
@@ -39,11 +44,7 @@ fn builtins_load_and_render() {
             host.set_frame(&serde_json::to_string(&f).unwrap()).unwrap();
             match host.run(b.id, &info, &params, 540, 400, &theme).unwrap_or_else(|e| panic!("{} кадр {i}: {e}", b.id)) {
                 SlotOutput::Shader { uniforms, .. } => assert!(!uniforms.is_empty()),
-                SlotOutput::Draw(list) => {
-                    if b.id != "wave-bars" && b.id != "midi-roll" {
-                        assert!(!list.items.is_empty() || i > 0, "{}: пустой кадр", b.id)
-                    }
-                }
+                SlotOutput::Draw(list) => assert!(!list.items.is_empty(), "{}: пустой кадр {i}", b.id),
             }
         }
     }

@@ -1,0 +1,10 @@
+{
+  "id": "builtin.hero.petals",
+  "name": "Petal Drift",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Лепестки (старый модуль)",
+  "hidden": true
+}

@@ -1,5 +1,6 @@
 //! LoopViz: нативное приложение на iced. Превью полного кадра, звук, MIDI, модули по слотам.
 
+mod cli;
 mod player;
 mod preview;
 
@@ -29,6 +30,19 @@ const SIDEBAR: f32 = 360.0;
 const PAD: f32 = 16.0;
 
 fn main() -> iced::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = match args.first().map(String::as_str) {
+        Some("--sheet") => Some(cli::sheet(&args[1..])),
+        Some("--export") => Some(cli::export_cli(&args[1..])),
+        _ => None,
+    };
+    if let Some(result) = cli {
+        if let Err(e) = result {
+            eprintln!("ошибка: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     iced::application(App::boot, App::update, App::view)
         .title("LoopViz")
         .subscription(App::subscription)
@@ -120,9 +134,9 @@ impl Fps {
 
 fn default_module(slot: Slot) -> &'static str {
     match slot {
-        Slot::Hero => "builtin.hero.sky-halo",
+        Slot::Hero => "builtin.hero.sky-collage",
         Slot::Midi => "builtin.midi.roll",
-        Slot::Wave => "builtin.wave.bars",
+        Slot::Wave => "builtin.wave.mirror",
         Slot::Overlay => "builtin.overlay.text",
     }
 }

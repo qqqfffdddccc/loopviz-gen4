@@ -1,0 +1,10 @@
+{
+  "id": "builtin.hero.fog",
+  "name": "Ink Fog",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Чернильный туман по спектру (старый модуль)",
+  "hidden": true
+}

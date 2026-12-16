@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use loopviz_mods::drawlist::{DrawList, Item, Rgba};
+use loopviz_mods::drawlist::{self as dl, DrawList, GradientKind, Item, Paint, Rgba};
 use loopviz_mods::fonts::Fonts;
-use vello::kurbo::{Affine, Cap, RoundedRect, Shape, Stroke};
-use vello::peniko::{BlendMode, Blob, Color, Compose, Fill, FontData, Gradient, Mix};
+use vello::kurbo::{Affine, Cap, Join, RoundedRect, Shape, Stroke};
+use vello::peniko::{BlendMode, Blob, Brush, Color, Compose, Fill, FontData, Gradient, Mix};
 use vello::{AaConfig, Glyph, RenderParams, Renderer, RendererOptions, Scene};
 
 pub struct Painter {
@@ -19,6 +19,38 @@ pub struct Painter {
 fn color(c: Rgba) -> Color {
     Color::new(c)
 }
+
+fn brush(p: &Paint) -> Brush {
+    match p {
+        Paint::Solid(c) => Brush::Solid(color(*c)),
+        Paint::Gradient(g) => {
+            let stops: Vec<(f32, Color)> = g.stops.iter().map(|(o, c)| (*o, color(*c))).collect();
+            let grad = match g.kind {
+                GradientKind::Linear { p0, p1 } => Gradient::new_linear(p0, p1),
+                GradientKind::Radial { center, radius } => Gradient::new_radial(center, radius as f32),
+            };
+            Brush::Gradient(grad.with_stops(stops.as_slice()))
+        }
+    }
+}
+
+fn stroke_style(width: f32, cap: dl::Cap, join: dl::Join) -> Stroke {
+    let cap = match cap {
+        dl::Cap::Butt => Cap::Butt,
+        dl::Cap::Round => Cap::Round,
+        dl::Cap::Square => Cap::Square,
+    };
+    let join = match join {
+        dl::Join::Miter => Join::Miter,
+        dl::Join::Round => Join::Round,
+        dl::Join::Bevel => Join::Bevel,
+    };
+    Stroke::new(width as f64).with_caps(cap).with_join(join)
+}
+
+/// Свечение линии без прохода размытия: стопка всё более широких и прозрачных обводок с гауссовыми весами.
+/// Размытая линия толщиной w примерно равна сумме таких обводок; на GPU это несколько дешёвых проходов vello.
+const GLOW_LAYERS: usize = 6;
 
 impl Painter {
     pub fn new(device: &wgpu::Device, fonts: &Fonts) -> Result<Painter, String> {
@@ -40,17 +72,28 @@ impl Painter {
         let id = Affine::IDENTITY;
         for item in &list.items {
             match item {
-                Item::Fill { path, color: c, shadow, rrect } => {
+                Item::Fill { path, paint, shadow, rrect } => {
                     if let Some(s) = shadow {
                         let r = rrect.unwrap_or_else(|| RoundedRect::from_rect(path.bounding_box(), 0.0));
                         let radius = r.radii().top_left;
                         scene.draw_blurred_rounded_rect(id, r.rect(), color(s.color), radius, s.sigma as f64);
                     }
-                    scene.fill(Fill::NonZero, id, color(*c), None, path);
+                    scene.fill(Fill::NonZero, id, &brush(paint), None, path);
                 }
-                Item::Stroke { path, color: c, width } => {
-                    scene.stroke(&Stroke::new(*width as f64).with_caps(Cap::Butt), id, color(*c), None, path);
+                Item::Stroke { path, color: c, width, cap, join, glow } => {
+                    if let Some(g) = glow {
+                        for k in (1..=GLOW_LAYERS).rev() {
+                            let spread = g.sigma * 2.5 * k as f32 / GLOW_LAYERS as f32;
+                            let weight = (-(k as f32 / GLOW_LAYERS as f32).powi(2) * 2.0).exp() / GLOW_LAYERS as f32 * 2.2;
+                            let mut gc = g.color;
+                            gc[3] *= weight;
+                            scene.stroke(&stroke_style(width + 2.0 * spread, dl::Cap::Round, dl::Join::Round), id, color(gc), None, path);
+                        }
+                    }
+                    scene.stroke(&stroke_style(*width, *cap, *join), id, color(*c), None, path);
                 }
+                Item::PushClip { path } => scene.push_clip_layer(Fill::NonZero, id, path),
+                Item::PopClip => scene.pop_layer(),
                 Item::Erase { path, p0, p1, from, to } => {
                     let grad = Gradient::new_linear(*p0, *p1).with_stops([Color::new([0.0, 0.0, 0.0, *from]), Color::new([0.0, 0.0, 0.0, *to])].as_slice());
                     scene.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::DestOut), 1.0, id, path);

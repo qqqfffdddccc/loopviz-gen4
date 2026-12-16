@@ -1,0 +1,9 @@
+{
+  "id": "builtin.hero.sky-planes",
+  "name": "LIGHT PLANES",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "LoopViz",
+  "description": "Световые плоскости в перспективе"
+}

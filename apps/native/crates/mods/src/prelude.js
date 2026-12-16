@@ -39,6 +39,18 @@ class Path {
     this.ops.push("R", x, y, w, h, 0);
     return this;
   }
+  /** Как CanvasRenderingContext2D.arc: углы в радианах, ccw — против часовой. */
+  arc(x, y, r, a0, a1, ccw = false) {
+    this.ops.push("C", x, y, r, a0, a1, ccw ? 1 : 0);
+    return this;
+  }
+  circle(x, y, r) {
+    return this.moveTo(x + r, y).arc(x, y, r, 0, Math.PI * 2);
+  }
+  quadTo(cx, cy, x, y) {
+    this.ops.push("Q", cx, cy, x, y);
+    return this;
+  }
   close() {
     this.ops.push("Z");
     return this;
@@ -48,7 +60,9 @@ class Path {
 /**
  * Рисование без состояния: всё нужное передаётся аргументом `style`.
  * style: color [r,g,b] линейный, alpha 0..1 (как альфа цвета в CSS), opacity 0..1 (как globalAlpha),
- * width (обводка), shadow { color, alpha, blur }, erase { x0, y0, x1, y1, from, to } (стирание градиентом),
+ * gradient { type: "linear" | "radial", x0, y0, x1, y1 | x, y, r, stops: [[offset, [r,g,b], alpha], ...] },
+ * width, cap ("butt" | "round" | "square"), join ("miter" | "round" | "bevel") для обводки,
+ * shadow { color, alpha, blur } (тень заливки, свечение обводки),
  * font, size, align ("left" | "center" | "right"), baseline ("middle" | "alphabetic" | "top").
  */
 class Painter {
@@ -73,6 +87,15 @@ class Painter {
   /** Стирает прямоугольник линейным градиентом прозрачности от `from` в точке 0 до `to` в точке 1. */
   erase(x, y, w, h, gradient) {
     this.list.push({ op: "erase", path: new Path().rect(x, y, w, h).ops, ...gradient });
+  }
+  /** Всё, что нарисовано внутри fn, обрезается прямоугольником. */
+  clip(x, y, w, h, fn) {
+    this.list.push({ op: "push", path: new Path().rect(x, y, w, h).ops });
+    try {
+      fn();
+    } finally {
+      this.list.push({ op: "pop" });
+    }
   }
   text(text, x, y, style) {
     this.list.push({ op: "text", text: String(text), x, y, ...style });
