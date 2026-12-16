@@ -1,0 +1,21 @@
+[package]
+name = "loopviz-iced-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+iced = { version = "0.14", features = ["wgpu", "advanced", "tokio"] }
+cpal = "0.18"
+symphonia = { version = "0.6", features = ["all-codecs", "all-formats"] }
+rustfft = "6.4"
+rfd = "0.18"
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+tokio = { version = "1", features = ["rt", "time"] }
+
+[profile.release]
+debug = false
+
+[dev-dependencies]
+naga = { version = "27", features = ["glsl-in", "wgsl-out"] }
