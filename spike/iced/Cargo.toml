@@ -12,10 +12,17 @@ rustfft = "6.4"
 rfd = "0.18"
 bytemuck = { version = "1", features = ["derive"] }
 log = "0.4"
+rquickjs = { version = "0.15", features = ["loader"] }
+tiny-skia = "0.12"
+zeno = "0.3"
+freetype-rs = "0.38"
+ttf-parser = "0.25"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+naga = { version = "27", features = ["glsl-in", "wgsl-out"] }
 tokio = { version = "1", features = ["rt", "time"] }
 
 [profile.release]
 debug = false
 
-[dev-dependencies]
-naga = { version = "27", features = ["glsl-in", "wgsl-out"] }

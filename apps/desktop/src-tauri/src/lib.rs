@@ -5,6 +5,7 @@ mod ffmpeg;
 mod linux_backend;
 mod mods;
 mod project;
+mod refdump;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -43,6 +44,10 @@ pub fn run() {
             autotest::autotest_log,
             autotest::autotest_exit,
             dropped::read_dropped_file,
+            refdump::refdump_dir,
+            refdump::refdump_write,
+            refdump::refdump_log,
+            refdump::refdump_exit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LoopViz");

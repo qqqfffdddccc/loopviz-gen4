@@ -4,10 +4,15 @@
 //! Запуск: `cargo run --release -- [файл]`. С файлом в аргументе луп сразу играет.
 //! `SPIKE_QUIT_AFTER=20` закрывает окно через 20 с (для замеров).
 //! `cargo run --release -- --bench` меряет стоимость шейдера без окна (466x828 и 1080x1920).
+//! `cargo run --release -- --modtest refs mods2` сравнивает моды v2 с эталонами из Tauri (см. NOTES.md).
 
 mod analysis;
 mod audio;
 mod bench;
+mod modhost;
+mod modtest;
+mod painter;
+mod shadermod;
 mod sky;
 
 use std::path::PathBuf;
@@ -42,6 +47,15 @@ impl log::Log for AdapterLog {
 }
 
 fn main() -> iced::Result {
+    if std::env::args().nth(1).as_deref() == Some("--modtest") {
+        let refs = std::env::args().nth(2).unwrap_or_else(|| "refs".into());
+        let mods = std::env::args().nth(3).unwrap_or_else(|| "mods2".into());
+        if let Err(e) = modtest::run(std::path::Path::new(&refs), std::path::Path::new(&mods)) {
+            eprintln!("[modtest] ошибка: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--bench") {
         bench::run();
         return Ok(());
