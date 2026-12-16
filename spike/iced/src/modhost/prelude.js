@@ -93,6 +93,12 @@ globalThis.lv = {
 
 const mods = {};
 let frame = null;
+// Неизменные за ролик части кадра (пики волны) приходят один раз, а не в каждом кадре.
+let staticPart = {};
+
+globalThis.__setStatic = (json) => {
+  staticPart = JSON.parse(json);
+};
 
 globalThis.__register = (key, def) => {
   mods[key] = def;
@@ -108,6 +114,7 @@ globalThis.__register = (key, def) => {
 
 globalThis.__setFrame = (json) => {
   frame = JSON.parse(json);
+  if (staticPart.peaks && frame.wave) frame.wave.peaks = staticPart.peaks;
 };
 
 globalThis.__update = (key, paramsJson, w, h) => JSON.stringify(mods[key].update(frame, JSON.parse(paramsJson), { w, h }));

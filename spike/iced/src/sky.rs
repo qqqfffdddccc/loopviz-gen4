@@ -60,6 +60,17 @@ pub struct SkyPipeline {
 impl shader::Pipeline for SkyPipeline {
     fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         eprintln!("[sky] target format {format:?}");
+        SkyPipeline::build(device, format, !format.is_srgb())
+    }
+}
+
+impl SkyPipeline {
+    /// Небо для compositor: линейный float-слой без кодирования sRGB.
+    pub fn new_linear(device: &wgpu::Device) -> SkyPipeline {
+        SkyPipeline::build(device, wgpu::TextureFormat::Rgba16Float, false)
+    }
+
+    fn build(device: &wgpu::Device, format: wgpu::TextureFormat, manual_srgb: bool) -> SkyPipeline {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("halo"),
             source: wgpu::ShaderSource::Wgsl(include_str!("halo.wgsl").into()),
@@ -118,7 +129,7 @@ impl shader::Pipeline for SkyPipeline {
             multiview: None,
             cache: None,
         });
-        SkyPipeline { pipeline, buffer, bind_group, manual_srgb: !format.is_srgb() }
+        SkyPipeline { pipeline, buffer, bind_group, manual_srgb }
     }
 }
 
@@ -210,4 +221,88 @@ impl SkyPipeline {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+// ---------- расчёт кадра HALO SUN (halo.ts update + halo-pulse.ts) ----------
+
+const LOOP_BARS: f32 = 4.0;
+const BASE_CORE_R: f32 = 0.035;
+const BASE_HALO_R: f32 = 0.3;
+
+pub struct HaloParams {
+    pub react: f32,
+    pub glow: f32,
+    pub halo: f32,
+    /// Ширина / высота слоя.
+    pub aspect: f32,
+}
+
+/// Тема EMBER (тема по умолчанию в theme-presets.ts), всё в линейном RGB, как buildTheme в theme.ts.
+#[derive(Clone, Copy)]
+pub struct Theme {
+    pub bg: [f32; 3],
+    pub ink: [f32; 3],
+    pub accent: [f32; 3],
+    pub accent_glow: [f32; 3],
+    pub glow: f32,
+}
+
+pub fn ember_theme() -> Theme {
+    let (l, c, h, tint, g) = (0.7f32, 0.19f32, 40.0f32, 0.5f32, 0.6f32);
+    let chroma_scale = (c / 0.08).min(1.0);
+    let base_c = gamut_chroma(l, c, h);
+    Theme {
+        bg: oklch_to_linear(0.968, 0.016 * tint * chroma_scale, h),
+        ink: oklch_to_linear(0.255, 0.004 + (0.02 - 0.004) * tint * chroma_scale, h),
+        accent: oklch_to_linear(l, base_c, h),
+        accent_glow: oklch_to_linear((l + 0.07 + 0.09 * g).min(0.96), base_c * (1.05 + 0.3 * g), h),
+        glow: g,
+    }
+}
+
+pub struct HaloInfo {
+    pub kick: f32,
+    pub core_scale: f32,
+    pub waves: usize,
+    pub sample: crate::analysis::AudioSample,
+}
+
+pub fn halo_frame(analysis: Option<&crate::analysis::Analysis>, t: f32, p: &HaloParams, theme: &Theme) -> (Uniforms, HaloInfo) {
+    use crate::analysis as an;
+    let (bpm, sample) = match analysis {
+        Some(a) => (a.bpm, a.sample(t)),
+        None => (120.0, Default::default()),
+    };
+    let beat = t * bpm / 60.0;
+    let bar = beat / 4.0;
+    let r = p.react;
+    let drive = an::halo_drive(&sample, beat, r);
+    let halo_r = BASE_HALO_R * (p.aspect * 1.3).min(1.0) * drive.ring_scale;
+    let cycles = bar / LOOP_BARS;
+    let theta = (cycles - cycles.floor()) * std::f32::consts::TAU;
+    let rings = match analysis {
+        Some(a) if !a.onsets.is_empty() => an::active_rings(&a.onsets, t, an::SHOCKWAVE_LIFE_SEC, (0.0, a.duration), an::SHOCKWAVE_MAX),
+        _ => an::beat_rings(beat, bpm, an::SHOCKWAVE_MAX),
+    };
+    let gain = 0.3 + 0.7 * r;
+    let (mut sw_r, mut sw_w, mut sw_a) = ([0.0; 4], [0.0; 4], [0.0; 4]);
+    for (i, ring) in rings.iter().take(4).enumerate() {
+        let (rad, w, al) = an::shockwave_state(ring.age, ring.strength * gain);
+        sw_r[i] = rad * halo_r;
+        sw_w[i] = w * halo_r;
+        sw_a[i] = al;
+    }
+    let u = Uniforms {
+        a: [theta, 0.8, 0.1, halo_r],
+        b: [(p.halo * (0.6 + 0.9 * r * drive.kick)).min(1.5), (p.halo * (0.45 + 1.1 * r * drive.kick)).min(1.6), 0.6, 0.35],
+        c: [0.8 + r * (0.8 * drive.level + 0.5 * drive.kick), BASE_CORE_R * drive.core_scale, drive.sparkle, p.glow],
+        d: [drive.bloom, 0.012 * (0.4 + 0.6 * p.glow), drive.kick * r, p.aspect],
+        accent: [theme.accent[0], theme.accent[1], theme.accent[2], 0.0],
+        glow: [theme.accent_glow[0], theme.accent_glow[1], theme.accent_glow[2], 0.0],
+        sw_r,
+        sw_w,
+        sw_a,
+    };
+    let waves = sw_a.iter().filter(|&&a| a > 0.0).count();
+    (u, HaloInfo { kick: drive.kick, core_scale: drive.core_scale, waves, sample })
 }

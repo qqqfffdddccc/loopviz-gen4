@@ -49,6 +49,8 @@ pub struct Fonts {
     /// FreeType: тот же растеризатор глифов, что у WebKitGTK (хинтинг slight, серое сглаживание).
     ft: HashMap<String, freetype::Face>,
     _ft_lib: freetype::Library,
+    /// Распакованные sfnt-файлы (для vello).
+    pub(crate) sfnt: HashMap<String, &'static [u8]>,
     /// Как считать базовую линию `middle`: по округлённым ascent/descent (как FontMetrics в WebKit) или точно.
     round_metrics: bool,
 }
@@ -105,17 +107,19 @@ impl Fonts {
         let mut faces = HashMap::new();
         let ft_lib = freetype::Library::init().map_err(|e| e.to_string())?;
         let mut ft = HashMap::new();
+        let mut sfnts = HashMap::new();
         for (family, path) in files {
             let woff = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
             ft.insert(family.to_string(), ft_lib.new_memory_face(woff.clone(), 0).map_err(|e| format!("FreeType {family}: {e}"))?);
             let sfnt: &'static [u8] = Box::leak(woff_to_sfnt(&woff)?.into_boxed_slice());
             let face = ttf_parser::Face::parse(sfnt, 0).map_err(|e| format!("{family}: {e}"))?;
             faces.insert(family.to_string(), face);
+            sfnts.insert(family.to_string(), sfnt);
         }
-        Ok(Fonts { faces, ft, _ft_lib: ft_lib, round_metrics: std::env::var("SPIKE_TEXT_METRICS").as_deref() != Ok("float") })
+        Ok(Fonts { faces, ft, _ft_lib: ft_lib, sfnt: sfnts, round_metrics: std::env::var("SPIKE_TEXT_METRICS").as_deref() != Ok("float") })
     }
 
-    fn face(&self, family: &str) -> Option<&ttf_parser::Face<'static>> {
+    pub(crate) fn face(&self, family: &str) -> Option<&ttf_parser::Face<'static>> {
         self.faces.get(family).or_else(|| self.faces.values().next())
     }
 
@@ -128,7 +132,7 @@ impl Fonts {
     }
 
     /// Смещение базовой линии от y для textBaseline.
-    fn baseline_offset(&self, face: &ttf_parser::Face, size: f32, baseline: &str) -> f32 {
+    pub(crate) fn baseline_offset(&self, face: &ttf_parser::Face, size: f32, baseline: &str) -> f32 {
         let scale = size / face.units_per_em() as f32;
         let (mut ascent, mut descent) = (face.ascender() as f32 * scale, -face.descender() as f32 * scale);
         if self.round_metrics {
@@ -179,12 +183,12 @@ impl ttf_parser::OutlineBuilder for Outline<'_> {
 // ---------- команды ----------
 
 #[derive(Deserialize, Default, Clone)]
-struct Shadow {
-    color: [f32; 3],
+pub(crate) struct Shadow {
+    pub(crate) color: [f32; 3],
     #[serde(default = "one")]
-    alpha: f32,
+    pub(crate) alpha: f32,
     #[serde(default)]
-    blur: f32,
+    pub(crate) blur: f32,
 }
 
 fn one() -> f32 {
@@ -192,21 +196,21 @@ fn one() -> f32 {
 }
 
 #[derive(Deserialize, Default)]
-struct Style {
-    color: Option<[f32; 3]>,
-    alpha: Option<f32>,
-    opacity: Option<f32>,
-    width: Option<f32>,
-    shadow: Option<Shadow>,
-    font: Option<String>,
-    size: Option<f32>,
-    align: Option<String>,
-    baseline: Option<String>,
+pub(crate) struct Style {
+    pub(crate) color: Option<[f32; 3]>,
+    pub(crate) alpha: Option<f32>,
+    pub(crate) opacity: Option<f32>,
+    pub(crate) width: Option<f32>,
+    pub(crate) shadow: Option<Shadow>,
+    pub(crate) font: Option<String>,
+    pub(crate) size: Option<f32>,
+    pub(crate) align: Option<String>,
+    pub(crate) baseline: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
-enum Cmd {
+pub(crate) enum Cmd {
     Fill {
         path: Vec<Value>,
         #[serde(flatten)]
@@ -241,7 +245,7 @@ fn linear_to_srgb8(c: f32) -> u8 {
 }
 
 /// Цвет как `linearToCss(rgb, alpha)` в канвасе: каналы и альфа квантуются в 8 бит, opacity (globalAlpha) умножается сверху.
-fn css_color(rgb: [f32; 3], alpha: f32, opacity: f32) -> Color {
+pub(crate) fn css_color(rgb: [f32; 3], alpha: f32, opacity: f32) -> Color {
     let a8 = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut c = Color::from_rgba8(linear_to_srgb8(rgb[0]), linear_to_srgb8(rgb[1]), linear_to_srgb8(rgb[2]), a8);
     c.apply_opacity(opacity.clamp(0.0, 1.0));
@@ -271,7 +275,7 @@ fn arc(pb: &mut PathBuilder, c: (f32, f32), r: f32, start: f32, sweep: f32) {
     }
 }
 
-fn build_path(ops: &[Value]) -> Option<tiny_skia::Path> {
+pub(crate) fn build_path(ops: &[Value]) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
     let mut cur = (0.0f32, 0.0f32);
     let mut has_point = false;

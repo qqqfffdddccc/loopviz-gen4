@@ -9,11 +9,16 @@
 mod analysis;
 mod audio;
 mod bench;
+mod compose;
+mod export;
+mod midi;
 mod modhost;
 mod modtest;
 mod painter;
 mod shadermod;
+mod show;
 mod sky;
+mod vpainter;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -23,13 +28,10 @@ use std::time::{Duration, Instant};
 use iced::widget::{button, column, container, progress_bar, responsive, row, shader, slider, text, Space};
 use iced::{event, window, Alignment, Element, Event, Length, Subscription, Task, Theme};
 
-use analysis::{Analysis, SHOCKWAVE_MAX};
+use analysis::Analysis;
 use sky::{Sky, Uniforms};
 
 const PREVIEW_ASPECT: f32 = 9.0 / 16.0;
-const LOOP_BARS: f32 = 4.0;
-const BASE_CORE_R: f32 = 0.035;
-const BASE_HALO_R: f32 = 0.3;
 
 /// Печатает только выбранный адаптер wgpu из логов iced_wgpu.
 struct AdapterLog;
@@ -47,6 +49,19 @@ impl log::Log for AdapterLog {
 }
 
 fn main() -> iced::Result {
+    if std::env::args().nth(1).as_deref() == Some("--export") {
+        let a: Vec<String> = std::env::args().collect();
+        if a.len() < 5 {
+            eprintln!("--export <wav> <mid> <out.mp4> [fps]");
+            std::process::exit(2);
+        }
+        let fps = a.get(5).and_then(|v| v.parse().ok()).unwrap_or(60);
+        if let Err(e) = export::run(std::path::Path::new(&a[2]), std::path::Path::new(&a[3]), std::path::Path::new(&a[4]), fps) {
+            eprintln!("[export] ошибка: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--modtest") {
         let refs = std::env::args().nth(2).unwrap_or_else(|| "refs".into());
         let mods = std::env::args().nth(3).unwrap_or_else(|| "mods2".into());
@@ -286,61 +301,21 @@ impl App {
         self.player.as_ref().is_some_and(|p| p.is_playing())
     }
 
-    /// Uniforms кадра: то же, что `update` в halo.ts.
+    /// Uniforms кадра: то же, что `update` в halo.ts (сам расчёт в `sky::halo_frame`).
     fn recompute(&mut self) {
         let t = self.player.as_ref().map_or(0.0, |p| p.position());
-        let (bpm, sample) = match &self.analysis {
-            Some(a) => (a.bpm, a.sample(t)),
-            None => (120.0, Default::default()),
-        };
-        let beat = t * bpm / 60.0;
-        let bar = beat / 4.0;
-        let r = self.react;
-        let drive = analysis::halo_drive(&sample, beat, r);
-        let halo_r = BASE_HALO_R * (PREVIEW_ASPECT * 1.3).min(1.0) * drive.ring_scale;
-        let cycles = bar / LOOP_BARS;
-        let theta = (cycles - cycles.floor()) * std::f32::consts::TAU;
-
-        let rings = match &self.analysis {
-            Some(a) if !a.onsets.is_empty() => {
-                analysis::active_rings(&a.onsets, t, analysis::SHOCKWAVE_LIFE_SEC, (0.0, a.duration), SHOCKWAVE_MAX)
-            }
-            _ => analysis::beat_rings(beat, bpm, SHOCKWAVE_MAX),
-        };
-        let gain = 0.3 + 0.7 * r;
-        let (mut sw_r, mut sw_w, mut sw_a) = ([0.0; 4], [0.0; 4], [0.0; 4]);
-        for (i, ring) in rings.iter().take(4).enumerate() {
-            let (rad, w, al) = analysis::shockwave_state(ring.age, ring.strength * gain);
-            sw_r[i] = rad * halo_r;
-            sw_w[i] = w * halo_r;
-            sw_a[i] = al;
-        }
-
-        // Тема по умолчанию EMBER из theme-presets.ts: accent L 0.7 C 0.19 H 40, glow 0.6 (buildTheme в theme.ts).
-        let (l, c, h, g) = (0.7f32, 0.19f32, 40.0f32, 0.6f32);
-        let base_c = sky::gamut_chroma(l, c, h);
-        let accent = sky::oklch_to_linear(l, base_c, h);
-        let glow = sky::oklch_to_linear((l + 0.07 + 0.09 * g).min(0.96), base_c * (1.05 + 0.3 * g), h);
-        self.uniforms = Uniforms {
-            a: [theta, 0.8, 0.1, halo_r],
-            b: [
-                (self.halo * (0.6 + 0.9 * r * drive.kick)).min(1.5),
-                (self.halo * (0.45 + 1.1 * r * drive.kick)).min(1.6),
-                0.6,
-                0.35,
-            ],
-            c: [0.8 + r * (0.8 * drive.level + 0.5 * drive.kick), BASE_CORE_R * drive.core_scale, drive.sparkle, self.glow],
-            d: [drive.bloom, 0.012 * (0.4 + 0.6 * self.glow), drive.kick * r, PREVIEW_ASPECT],
-            accent: [accent[0], accent[1], accent[2], 0.0],
-            glow: [glow[0], glow[1], glow[2], 0.0],
-            sw_r,
-            sw_w,
-            sw_a,
-        };
-        self.kick = drive.kick;
-        self.core_range = (self.core_range.0.min(drive.core_scale), self.core_range.1.max(drive.core_scale));
-        self.waves_max = self.waves_max.max(sw_a.iter().filter(|&&a| a > 0.0).count());
-        self.sample = sample;
+        let theme = sky::ember_theme();
+        let (uniforms, info) = sky::halo_frame(
+            self.analysis.as_ref(),
+            t,
+            &sky::HaloParams { react: self.react, glow: self.glow, halo: self.halo, aspect: PREVIEW_ASPECT },
+            &theme,
+        );
+        self.uniforms = uniforms;
+        self.kick = info.kick;
+        self.core_range = (self.core_range.0.min(info.core_scale), self.core_range.1.max(info.core_scale));
+        self.waves_max = self.waves_max.max(info.waves);
+        self.sample = info.sample;
     }
 
     fn subscription(&self) -> Subscription<Message> {

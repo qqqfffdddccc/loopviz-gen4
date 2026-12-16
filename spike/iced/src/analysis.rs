@@ -27,7 +27,6 @@ pub struct Analysis {
     /// frame_count * BAND_COUNT
     pub bands: Vec<f32>,
     /// Пары [min, max], 2 * WAVE_POINTS (волна в веб-версии рисуется по ним).
-    #[allow(dead_code)]
     pub peaks: Vec<f32>,
     /// Онсеты для ударных волн (`extractOnsets` по пикам).
     pub onsets: Vec<Onset>,

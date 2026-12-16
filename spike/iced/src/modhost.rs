@@ -77,6 +77,11 @@ impl ModHost {
         Ok((manifest, info))
     }
 
+    /// Неизменные части кадра (например, пики волны): один раз на ролик.
+    pub fn set_static(&self, json: &str) -> Result<(), String> {
+        self.call_unit("__setStatic", json)
+    }
+
     pub fn set_frame(&self, frame_json: &str) -> Result<(), String> {
         self.call_unit("__setFrame", frame_json)
     }

@@ -13,6 +13,7 @@ use tiny_skia::{Pixmap, PremultipliedColorU8};
 use crate::modhost::ModHost;
 use crate::painter::{self, Fonts};
 use crate::shadermod::ShaderMod;
+use crate::vpainter::{Target, VPainter};
 
 #[derive(Deserialize)]
 struct Refs {
@@ -165,12 +166,15 @@ pub fn run(refs_dir: &Path, mods_dir: &Path) -> Result<(), String> {
     let fonts = Arc::new(Fonts::load(&[("JetBrains Mono", font.as_path())])?);
     let host = ModHost::new(fonts.clone())?;
     let (device, queue, adapter) = device();
+    let use_vello = std::env::var("SPIKE_RASTER").as_deref() == Ok("vello");
+    let mut vp = if use_vello { Some(VPainter::new(&device, fonts.clone())?) } else { None };
+    let (mut t_build_total, mut t_gpu_total) = (0.0f64, 0.0f64);
     let out_dir = refs_dir.join("out");
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     println!("[modtest] эталон: {}", refs.user_agent);
     println!(
         "[modtest] нативно: QuickJS (rquickjs) + {}; размытие {}; wgpu {adapter}",
-        if std::env::var("SPIKE_RASTER").as_deref() == Ok("tiny-skia") { "tiny-skia" } else { "zeno (точное покрытие)" },
+        match std::env::var("SPIKE_RASTER").as_deref() { Ok("tiny-skia") => "tiny-skia", Ok("vello") => "vello (GPU)", _ => "zeno (точное покрытие)" },
         if std::env::var("SPIKE_BLUR").as_deref() == Ok("gauss") { "Гаусс" } else { "3 x box" }
     );
     println!(
@@ -217,7 +221,18 @@ pub fn run(refs_dir: &Path, mods_dir: &Path) -> Result<(), String> {
                     None => {
                         let list = host.draw(key, &params, case.w, case.h)?;
                         let t2 = Instant::now();
-                        native = if std::env::var("SPIKE_RASTER").as_deref() == Ok("tiny-skia") {
+                        native = if let Some(vp) = vp.as_mut() {
+                            // Сборка сцены на CPU, потом рендер на GPU (ждём завершения), чтение только для сравнения.
+                            let target = Target::new(&device, case.w, case.h);
+                            let tb = Instant::now();
+                            vp.build(&list)?;
+                            let tg = Instant::now();
+                            vp.render(&device, &queue, &target.view, case.w, case.h)?;
+                            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                            t_build_total += (tg - tb).as_secs_f64();
+                            t_gpu_total += tg.elapsed().as_secs_f64();
+                            target.read(&device, &queue)
+                        } else if std::env::var("SPIKE_RASTER").as_deref() == Ok("tiny-skia") {
                             painter::straight_rgba(&painter::render(&list, case.w, case.h, &fonts)?)
                         } else {
                             painter::render_analytic(&list, case.w, case.h, &fonts)?
@@ -243,6 +258,11 @@ pub fn run(refs_dir: &Path, mods_dir: &Path) -> Result<(), String> {
             let (m, diff) = compare(&reference, &native);
             save_triplet(&out_dir.join(format!("{}-{i}.png", case.name)), &reference, &native, &diff, case.w, case.h);
             let total = ms(t_set) + ms(t_js) + ms(t_raster);
+            if use_vello && shader.is_none() {
+                println!("    vello: сцена {:.2} мс, GPU {:.2} мс", ms(t_build_total), ms(t_gpu_total));
+                t_build_total = 0.0;
+                t_gpu_total = 0.0;
+            }
             println!(
                 "{:<16} {:>2} {:>5.0} {:>6.3} {:>7.3} {:>7.3} {:>7.1} | {:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>8.2}",
                 case.name, i, m.max, m.mean, m.over2, m.over8, m.psnr, case.render_ms[i], ms(t_set), ms(t_js), ms(t_raster), total
@@ -252,6 +272,11 @@ pub fn run(refs_dir: &Path, mods_dir: &Path) -> Result<(), String> {
                 "psnr": if m.psnr.is_finite() { m.psnr } else { 999.0 },
                 "webkitMs": case.render_ms[i], "frameToJsMs": ms(t_set), "jsMs": ms(t_js), "rasterMs": ms(t_raster),
             }));
+        }
+    }
+    if let Some(vp) = &vp {
+        if vp.skipped_shadows > 0 {
+            println!("[modtest] vello: пропущено теней не у скруглённых прямоугольников: {}", vp.skipped_shadows);
         }
     }
     std::fs::write(refs_dir.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).map_err(|e| e.to_string())?;
