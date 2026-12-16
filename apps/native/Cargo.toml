@@ -12,7 +12,7 @@ publish = false
 loopviz-core = { path = "crates/core" }
 loopviz-mods = { path = "crates/mods" }
 loopviz-render = { path = "crates/render" }
-iced = { version = "0.14", features = ["wgpu", "advanced", "tokio", "image"] }
+iced = { version = "0.14", features = ["wgpu", "advanced", "tokio", "image", "canvas"] }
 wgpu = "27"
 vello = "0.7"
 rquickjs = { version = "0.15", features = ["loader"] }

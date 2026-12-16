@@ -6,5 +6,6 @@ pub mod frame;
 pub mod layout;
 pub mod midi;
 pub mod post;
+pub mod project;
 pub mod theme;
 pub mod timeline;
