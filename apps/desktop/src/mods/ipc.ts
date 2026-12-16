@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { ModFolder } from "@loopviz/engine";
 
 export function listMods(): Promise<ModFolder[]> {
@@ -15,6 +16,19 @@ export function modsDir(): Promise<string> {
 
 export async function revealModsDir(): Promise<void> {
   await invoke("reveal_mods_dir");
+}
+
+/** Ответ install_mod: мод скопирован или мод с таким id уже есть и копирование ждёт согласия на замену. */
+export type InstallOutcome = { status: "installed" | "exists"; id: string; name: string };
+
+export function installMod(source: string, replace: boolean): Promise<InstallOutcome> {
+  return invoke<InstallOutcome>("install_mod", { source, replace });
+}
+
+/** Диалог выбора папки мода; null, если пользователь закрыл диалог. */
+export async function pickModFolder(): Promise<string | null> {
+  const picked = await open({ directory: true, multiple: false, title: "Папка мода с manifest.json" });
+  return typeof picked === "string" ? picked : null;
 }
 
 export function modsAutotestEnabled(): Promise<boolean> {

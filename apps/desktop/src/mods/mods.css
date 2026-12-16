@@ -32,3 +32,24 @@
 .mods-actions button:disabled {
   color: var(--muted);
 }
+
+.mods-install {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.mods-install p {
+  margin: 0;
+}
+
+.mods-install .mod-error {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.mods-block .mods-folder {
+  margin: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

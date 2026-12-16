@@ -51,8 +51,8 @@ describe("loopviz-mod-api.d.ts", () => {
     for (const key of Object.keys(createModApi())) expect(dts, `член api.${key}`).toMatch(new RegExp(`\\b${key}\\b`));
   });
 
-  it("type-checks the example mods against the author types", () => {
-    const files = ["example-glow-orb", "example-bars"].map((name) => resolve(root, `mods/${name}/index.js`));
+  it("type-checks the bundled mods against the author types", () => {
+    const files = ["example-glow-orb", "example-bars", "kick-tunnel"].map((name) => resolve(root, `mods/${name}/index.js`));
     const program = ts.createProgram([dtsPath, ...files], {
       allowJs: true,
       checkJs: true,

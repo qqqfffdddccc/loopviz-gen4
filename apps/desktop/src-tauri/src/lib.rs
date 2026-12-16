@@ -2,11 +2,13 @@ mod autotest;
 mod dropped;
 mod export;
 mod ffmpeg;
+mod linux_backend;
 mod mods;
 mod project;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    linux_backend::configure_webkit();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(export::ExportState::default())
@@ -23,6 +25,7 @@ pub fn run() {
             mods::list_mods,
             mods::read_mod_file,
             mods::reveal_mods_dir,
+            mods::install_mod,
             mods::mods_autotest_enabled,
             mods::mods_autotest_log,
             mods::mods_autotest_exit,
