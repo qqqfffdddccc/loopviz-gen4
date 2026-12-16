@@ -33,7 +33,7 @@ fn flags() -> &'static Flags {
         Flags {
             ysnap: var("SPIKE_YSNAP") != "0",
             gauss: var("SPIKE_BLUR") == "gauss",
-            text_gamma: var("SPIKE_TEXT_GAMMA").parse().unwrap_or(1.8),
+            text_gamma: var("SPIKE_TEXT_GAMMA").parse().unwrap_or(1.0),
             text_mode: var("SPIKE_TEXT"),
             lcd_filter: var("SPIKE_TEXT_LCDFILTER") == "1",
             no_shadow: var("SPIKE_NOSHADOW") == "1",
@@ -669,7 +669,7 @@ impl Canvas {
         if ft.set_char_size((size * 64.0).round() as isize, 0, 72, 72).is_err() {
             return;
         }
-        // Гамма маски подобрана по эталону WebKit (1.8 даёт лучший PSNR); SPIKE_TEXT_GAMMA меняет её.
+        // Без поправки гаммы глифы FreeType совпадают с Chromium; к WebKitGTK ближе SPIKE_TEXT_GAMMA=1.8.
         let gamma = flags().text_gamma;
         let s = [color.red(), color.green(), color.blue(), color.alpha()];
         let mut cx = x;
@@ -862,7 +862,9 @@ pub fn render_analytic(list_json: &str, w: u32, h: u32, fonts: &Fonts) -> Result
                 }
                 if flags().text_mode != "outline" {
                     if let Some(ft) = fonts.ft.get(family).or_else(|| fonts.ft.values().next()) {
-                        canvas.text_freetype(ft, &text, cx, by.round(), size, color);
+                        // Базовая линия вниз до целого пикселя, как в Chromium; WebKitGTK округляет (SPIKE_TEXT_BASELINE=round).
+                        let base = if std::env::var("SPIKE_TEXT_BASELINE").as_deref() == Ok("round") { by.round() } else { by.floor() };
+                        canvas.text_freetype(ft, &text, cx, base, size, color);
                         continue;
                     }
                 }

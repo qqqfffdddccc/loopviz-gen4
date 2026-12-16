@@ -1,5 +1,6 @@
 // Спайк spike/iced: эталонные кадры модулей для строгого сравнения с нативным рендером.
-// Включается только в dev-сборке переменной LOOPVIZ_REFDUMP=<папка>. Каждый модуль рисуется отдельно,
+// Включается только в dev-сборке: в Tauri переменной LOOPVIZ_REFDUMP=<папка>, в обычном браузере параметром
+// ?refdump=<адрес приёмника> (файлы уходят POST-запросами). Каждый модуль рисуется отдельно,
 // без compositor, на синтетических детерминированных кадрах; в папку пишутся пиксели, кадры и время render.
 
 import { invoke } from "@tauri-apps/api/core";
@@ -105,12 +106,33 @@ function toJson(frame: FrameInput): unknown {
   );
 }
 
+/** Куда писать: Tauri-команды или HTTP-приёмник (браузер). */
+let receiver: string | null = null;
+
 async function write(name: string, bytes: Uint8Array | string): Promise<void> {
   const body = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
+  if (receiver) {
+    await fetch(`${receiver}/write?name=${encodeURIComponent(name)}`, { method: "POST", body: new Blob([body as Uint8Array<ArrayBuffer>]) });
+    return;
+  }
   await invoke("refdump_write", body, { headers: { "x-name": name } });
 }
 
-const log = (message: string): Promise<void> => invoke("refdump_log", { message });
+const log = async (message: string): Promise<void> => {
+  if (receiver) {
+    await fetch(`${receiver}/log`, { method: "POST", body: message });
+    return;
+  }
+  await invoke("refdump_log", { message });
+};
+
+const finish = async (code: number): Promise<void> => {
+  if (receiver) {
+    await fetch(`${receiver}/done?code=${code}`, { method: "POST" });
+    return;
+  }
+  await invoke("refdump_exit", { code });
+};
 
 interface Target {
   ctx: ModuleContext;
@@ -220,24 +242,36 @@ async function dumpCase(c: Case, renderer: WebGLRenderer): Promise<unknown> {
   };
 }
 
-/** Только dev-сборка в Tauri и только с LOOPVIZ_REFDUMP. */
+/** Только dev-сборка: в Tauri с LOOPVIZ_REFDUMP, в браузере с ?refdump=<приёмник>. */
 export async function maybeRunRefDump(): Promise<void> {
-  if (!import.meta.env.DEV || !isTauri()) return;
-  const dir = await invoke<string | null>("refdump_dir").catch(() => null);
-  if (!dir) return;
+  if (!import.meta.env.DEV) return;
+  if (isTauri()) {
+    const dir = await invoke<string | null>("refdump_dir").catch(() => null);
+    if (!dir) return;
+  } else {
+    receiver = new URLSearchParams(location.search).get("refdump");
+    if (!receiver) return;
+  }
   try {
-    await loadMods();
+    if (isTauri()) await loadMods();
     const canvas = document.createElement("canvas");
     const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true });
     await log(`WebGL: ${renderer.getContext().getParameter(renderer.getContext().VERSION)}; ${navigator.userAgent}`);
     const cases = [];
-    for (const c of CASES) cases.push(await dumpCase(c, renderer));
+    for (const c of CASES) {
+      // В браузере моды из mods/ не грузятся (нужен Tauri): остаются только встроенные модули.
+      if (!registry.get(c.moduleId)) {
+        await log(`${c.name}: пропущен, модуль ${c.moduleId} недоступен`);
+        continue;
+      }
+      cases.push(await dumpCase(c, renderer));
+    }
     await write("cases.json", JSON.stringify({ userAgent: navigator.userAgent, cases }, null, 1));
     renderer.dispose();
     await log("ГОТОВО");
-    await invoke("refdump_exit", { code: 0 });
+    await finish(0);
   } catch (error) {
     await log(`ОШИБКА ${error instanceof Error ? error.message : String(error)}`);
-    await invoke("refdump_exit", { code: 1 });
+    await finish(1);
   }
 }
