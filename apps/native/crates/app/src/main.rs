@@ -12,6 +12,20 @@ mod worker;
 
 use app::App;
 
+/// Идентификатор приложения: имя ярлыка, Flatpak и app_id окна на Wayland.
+pub const APP_ID: &str = "io.github.qqqfffdddccc.LoopViz";
+
+fn window_settings() -> iced::window::Settings {
+    let icon = iced::window::icon::from_file_data(include_bytes!("../../../assets/icon/loopviz-256.png"), None).ok();
+    #[allow(unused_mut)]
+    let mut settings = iced::window::Settings { size: iced::Size::new(1400.0, 900.0), min_size: Some(iced::Size::new(1100.0, 700.0)), icon, ..Default::default() };
+    #[cfg(target_os = "linux")]
+    {
+        settings.platform_specific.application_id = APP_ID.to_string();
+    }
+    settings
+}
+
 fn main() -> iced::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cli = match args.first().map(String::as_str) {
@@ -34,6 +48,6 @@ fn main() -> iced::Result {
         .font(style::FONT_REGULAR)
         .font(style::FONT_BOLD)
         .default_font(style::UI_FONT)
-        .window_size((1400.0, 900.0))
+        .window(window_settings())
         .run()
 }

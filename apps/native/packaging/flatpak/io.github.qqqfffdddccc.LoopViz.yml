@@ -1,0 +1,105 @@
+# Flatpak LoopViz (нативная версия). Сборка и установка: ./build.sh (см. README.md рядом).
+app-id: io.github.qqqfffdddccc.LoopViz
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: loopviz
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # wgpu (Vulkan), VA-API и NVENC.
+  - --device=dri
+  - --socket=pulseaudio
+  # Файлы, перетащенные в окно, приходят путями хоста: домашняя папка нужна на чтение.
+  # Открытие и сохранение идут через портал выбора файлов.
+  - --filesystem=home:ro
+  - --filesystem=xdg-videos
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - '*.a'
+modules:
+  # Заголовки NVENC: ffmpeg загружает драйвер NVIDIA во время работы, из расширения GL.nvidia.
+  - name: nv-codec-headers
+    buildsystem: simple
+    build-commands:
+      - make PREFIX=/app install
+    cleanup:
+      - '*'
+    sources:
+      - type: git
+        url: https://github.com/FFmpeg/nv-codec-headers.git
+        tag: n13.0.19.0
+
+  # Программный H.264 на случай, когда аппаратного кодировщика нет.
+  - name: x264
+    config-opts:
+      - --enable-shared
+      - --enable-pic
+      - --disable-cli
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/x264.git
+        commit: b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+
+  # ffmpeg только с тем, что нужно экспорту: сырые кадры и WAV на входе, MP4 с AAC на выходе,
+  # H.264 и HEVC через NVENC и VA-API, программный libx264.
+  - name: ffmpeg
+    config-opts:
+      - --enable-gpl
+      - --enable-shared
+      - --disable-static
+      - --disable-doc
+      - --disable-debug
+      - --disable-ffplay
+      - --disable-ffprobe
+      - --enable-libx264
+      - --enable-vaapi
+      - --enable-ffnvcodec
+      - --enable-nvenc
+      - --disable-everything
+      - --enable-protocol=file,pipe
+      - --enable-indev=lavfi
+      - --enable-demuxer=rawvideo,wav
+      - --enable-decoder=rawvideo,wrapped_avframe,pcm_f32le,pcm_s16le,pcm_s24le,pcm_s32le
+      - --enable-encoder=aac,libx264,h264_nvenc,hevc_nvenc,h264_vaapi,hevc_vaapi,rawvideo,wrapped_avframe
+      - --enable-muxer=mp4,mov,null
+      - --enable-parser=h264,hevc,aac
+      - --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata
+      - --enable-filter=color,format,hwupload,scale,aresample,aformat,anull,null,trim,atrim,setpts,asetpts
+    cleanup:
+      - /share/ffmpeg
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+        sha256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+  - name: loopviz
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/loopviz/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml
+      - cargo --offline build --release -p loopviz
+      - install -Dm755 target/release/loopviz /app/bin/loopviz
+      - install -Dm644 packaging/flatpak/${FLATPAK_ID}.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 packaging/flatpak/${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 packaging/flatpak/${FLATPAK_ID}.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 packaging/flatpak/${FLATPAK_ID}.mime.xml /app/share/mime/packages/${FLATPAK_ID}.xml
+      - install -Dm644 assets/fonts/ui/LICENSE /app/share/licenses/${FLATPAK_ID}/fonts-OFL.txt
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - packaging/flatpak/.flatpak-builder
+          - packaging/flatpak/build-dir
+          - packaging/flatpak/repo
+      - cargo-sources.json

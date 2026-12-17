@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.qqqfffdddccc.LoopViz</id>
+  <name>LoopViz</name>
+  <summary>Turn a music loop into a vertical video</summary>
+  <summary xml:lang="ru">Вертикальный ролик из музыкального лупа</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>LoopViz makes a 9:16 video from a music loop and its MIDI. Animations, the piano roll, the waveform and the title react to the audio and the notes.</p>
+    <p xml:lang="ru">LoopViz делает ролик 9:16 из музыкального лупа и его MIDI. Анимация, пианоролл, волна и заголовок реагируют на звук и ноты.</p>
+    <ul>
+      <li>16 built-in visual modules and JavaScript mods</li>
+      <li>Fragment selection snapped to bars, layout, theme and post-processing</li>
+      <li>MP4 export in 1080p and 4K with hardware encoding</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.qqqfffdddccc.LoopViz.desktop</launchable>
+  <url type="homepage">https://github.com/qqqfffdddccc/loopviz-gen4</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>AudioVideo</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-12-17"/>
+  </releases>
+</component>

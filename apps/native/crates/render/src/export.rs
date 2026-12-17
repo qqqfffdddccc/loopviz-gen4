@@ -65,38 +65,86 @@ fn is_4k(w: u32, h: u32) -> bool {
     w as u64 * h as u64 >= 3_000_000
 }
 
-/// Аппаратные кодировщики по системам, в порядке предпочтения.
-fn hardware_candidates(codec: Codec) -> &'static [&'static str] {
-    match (codec, std::env::consts::OS) {
+/// Аппаратные кодировщики по системам, в порядке предпочтения. VA-API пробуется на каждом узле /dev/dri/renderD*.
+fn hardware_candidates(codec: Codec) -> Vec<String> {
+    let names: &[&str] = match (codec, std::env::consts::OS) {
         (Codec::H264, "macos") => &["h264_videotoolbox"],
         (Codec::Hevc, "macos") => &["hevc_videotoolbox"],
         (Codec::H264, "windows") => &["h264_nvenc", "h264_amf", "h264_qsv", "h264_mf"],
         (Codec::Hevc, "windows") => &["hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_mf"],
-        (Codec::H264, _) => &["h264_nvenc", "h264_qsv"],
-        (Codec::Hevc, _) => &["hevc_nvenc", "hevc_qsv"],
+        (Codec::H264, _) => &["h264_nvenc", "h264_vaapi", "h264_qsv"],
+        (Codec::Hevc, _) => &["hevc_nvenc", "hevc_vaapi", "hevc_qsv"],
+    };
+    let mut out = Vec::new();
+    for name in names {
+        if name.ends_with("_vaapi") {
+            out.extend(render_nodes().into_iter().map(|node| format!("{name}@{}", node.display())));
+        } else {
+            out.push(name.to_string());
+        }
     }
+    out
 }
 
-fn encoder_args(name: &str, codec: Codec, w: u32, h: u32) -> Vec<String> {
+/// Узлы рендера DRM (Linux), по возрастанию номера.
+fn render_nodes() -> Vec<PathBuf> {
+    let mut nodes: Vec<PathBuf> = std::fs::read_dir("/dev/dri")
+        .map(|d| d.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("renderD"))).collect())
+        .unwrap_or_default();
+    nodes.sort();
+    nodes
+}
+
+/// Аргументы ffmpeg для кодировщика: до входов (устройство) и после (фильтр, кодек, формат).
+/// Имя VA-API кодировщика несёт устройство после `@`: `h264_vaapi@/dev/dri/renderD128`.
+struct EncoderArgs {
+    global: Vec<String>,
+    output: Vec<String>,
+}
+
+fn encoder_args(encoder: &str, codec: Codec, w: u32, h: u32) -> EncoderArgs {
+    let (name, device) = encoder.split_once('@').map_or((encoder, None), |(n, d)| (n, Some(d)));
     let big = is_4k(w, h);
-    let mut args = vec!["-c:v".to_string(), name.to_string()];
     let software = name.starts_with("libx");
-    let tail: Vec<&str> = match (codec, software) {
-        (Codec::H264, false) => vec!["-b:v", if big { "60M" } else { "20M" }],
-        (Codec::H264, true) => vec!["-crf", "16", "-preset", "medium"],
-        (Codec::Hevc, false) => vec!["-tag:v", "hvc1", "-b:v", if big { "45M" } else { "16M" }],
-        (Codec::Hevc, true) => vec!["-tag:v", "hvc1", "-crf", "18", "-preset", "medium"],
+    let vaapi = name.ends_with("_vaapi");
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let mut global = Vec::new();
+    let mut output = Vec::new();
+    if vaapi {
+        global = s(&["-vaapi_device", device.unwrap_or("/dev/dri/renderD128")]);
+        // Кадры уходят на GPU в NV12; формат на выходе задаёт сам VA-API.
+        output.extend(s(&["-vf", "format=nv12,hwupload"]));
+    }
+    output.extend(s(&["-c:v", name]));
+    let rate = match codec {
+        Codec::H264 => if big { "60M" } else { "20M" },
+        Codec::Hevc => if big { "45M" } else { "16M" },
     };
-    args.extend(tail.iter().map(|s| s.to_string()));
-    args
+    if codec == Codec::Hevc {
+        output.extend(s(&["-tag:v", "hvc1"]));
+    }
+    if software {
+        output.extend(s(&["-crf", if codec == Codec::H264 { "16" } else { "18" }, "-preset", "medium"]));
+    } else if vaapi {
+        output.extend(s(&["-rc_mode", "VBR", "-b:v", rate]));
+    } else {
+        output.extend(s(&["-b:v", rate]));
+    }
+    if !vaapi {
+        output.extend(s(&["-pix_fmt", "yuv420p"]));
+    }
+    EncoderArgs { global, output }
 }
 
 /// Пробное кодирование пары кадров: аппаратный кодировщик может числиться в сборке, но не стартовать.
-fn encoder_works(ffmpeg: &Path, name: &str, codec: Codec, w: u32, h: u32) -> bool {
+fn encoder_works(ffmpeg: &Path, encoder: &str, codec: Codec, w: u32, h: u32) -> bool {
     let source = format!("color=c=black:s={w}x{h}:r=30:d=0.2");
+    let args = encoder_args(encoder, codec, w, h);
     Command::new(ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", &source, "-frames:v", "2", "-pix_fmt", "yuv420p"])
-        .args(encoder_args(name, codec, w, h))
+        .args(["-hide_banner", "-loglevel", "error"])
+        .args(&args.global)
+        .args(["-f", "lavfi", "-i", &source, "-frames:v", "2"])
+        .args(&args.output)
         .args(["-f", "null", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -108,13 +156,12 @@ fn encoder_works(ffmpeg: &Path, name: &str, codec: Codec, w: u32, h: u32) -> boo
 
 /// Первый работающий аппаратный кодировщик, иначе программный. `LOOPVIZ_ENCODER` задаёт кодировщик явно.
 pub fn pick_encoder(ffmpeg: &Path, codec: Codec, w: u32, h: u32) -> String {
-    if let Ok(forced) = std::env::var("LOOPVIZ_ENCODER") {
+    if let Some(forced) = std::env::var("LOOPVIZ_ENCODER").ok().filter(|s| !s.trim().is_empty()) {
         return forced;
     }
     hardware_candidates(codec)
-        .iter()
+        .into_iter()
         .find(|name| encoder_works(ffmpeg, name, codec, w, h))
-        .map(|s| s.to_string())
         .unwrap_or_else(|| if codec == Codec::H264 { "libx264" } else { "libx265" }.to_string())
 }
 
@@ -180,16 +227,16 @@ pub fn run(config: ExportConfig, events: &mpsc::Sender<ExportEvent>, cancel: &At
     let (device, queue, _) = headless_device()?;
     let mut renderer = FrameRenderer::new(&device, &fonts)?;
 
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "warning", "-nostats", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709"]
-        .map(String::from)
-        .to_vec();
+    let enc = encoder_args(&encoder, config.codec, w, h);
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "warning", "-nostats", "-y"].map(String::from).to_vec();
+    args.extend(enc.global);
+    args.extend(["-f", "rawvideo", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709"].map(String::from));
     args.extend(["-s".into(), format!("{w}x{h}"), "-r".into(), config.fps.to_string(), "-i".into(), "pipe:0".into()]);
     if has_audio {
         args.extend(["-i".into(), wav.display().to_string(), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into()]);
     }
     args.extend(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"].map(String::from));
-    args.extend(encoder_args(&encoder, config.codec, w, h));
-    args.extend(["-pix_fmt", "yuv420p"].map(String::from));
+    args.extend(enc.output);
     if has_audio {
         args.extend(["-c:a", "aac", "-b:a", "320k", "-shortest"].map(String::from));
     }

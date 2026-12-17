@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-loopviz">
+    <comment>LoopViz project</comment>
+    <comment xml:lang="ru">Проект LoopViz</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.loopviz"/>
+  </mime-type>
+</mime-info>

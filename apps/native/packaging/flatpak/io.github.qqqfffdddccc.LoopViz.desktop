@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=LoopViz
+GenericName=Music Loop Visualizer
+GenericName[ru]=Визуализатор музыкальных лупов
+Comment=Turn a music loop into a vertical video that reacts to the music
+Comment[ru]=Вертикальный ролик из музыкального лупа: картинка реагирует на музыку
+Exec=loopviz %F
+Icon=io.github.qqqfffdddccc.LoopViz
+Terminal=false
+Categories=AudioVideo;Video;Audio;
+Keywords=music;loop;visualizer;video;midi;
+MimeType=audio/wav;audio/x-wav;audio/mpeg;audio/flac;audio/ogg;audio/x-aiff;audio/midi;audio/x-midi;application/x-loopviz;
+StartupWMClass=io.github.qqqfffdddccc.LoopViz
