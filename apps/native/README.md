@@ -25,7 +25,7 @@ cargo test --workspace
 
 Встроенные модули собираются из `builtin-src` командой `bun build.ts` (из `builtin-src`); результат лежит в `builtin/` и вшивается в программу, так что для обычной сборки bun не нужен.
 
-Переменные для проверок: `LOOPVIZ_AUTOPLAY=1` (сразу играть), `LOOPVIZ_QUIT_AFTER=<секунд>`, `LOOPVIZ_FPS_LOG=1` (FPS превью в stdout), `LOOPVIZ_ENCODER=<кодировщик ffmpeg>`, `LOOPVIZ_PROFILE=1` (время JS и разбора 2D-модов), `LOOPVIZ_SCREENSHOT=<файл.png>` и `LOOPVIZ_SCREENSHOT_AT=<секунд>` (снимок окна средствами iced; текст, который меняется каждый кадр, например время при воспроизведении, в такой снимок может не попасть, на экране он есть), `LOOPVIZ_UI=picker,export,focus,unsaved,toast` (открыть эти состояния для снимков), `LOOPVIZ_COLLAPSED=ТЕМА,МОДЫ` (свернуть разделы левой панели), `WGPU_POWER_PREF=low|high`.
+Переменные для проверок: `LOOPVIZ_AUTOPLAY=1` (сразу играть), `LOOPVIZ_QUIT_AFTER=<секунд>`, `LOOPVIZ_FPS_LOG=1` (FPS превью в stdout), `LOOPVIZ_ENCODER=<кодировщик ffmpeg>`, `LOOPVIZ_PROFILE=1` (время JS и разбора 2D-модов), `LOOPVIZ_SCREENSHOT=<файл.png>` и `LOOPVIZ_SCREENSHOT_AT=<секунд>` (снимок окна средствами iced; текст, который меняется каждый кадр, например время при воспроизведении, в такой снимок может не попасть, на экране он есть), `LOOPVIZ_UI=picker,export,focus,unsaved,toast` (открыть эти состояния для снимков), `LOOPVIZ_WINDOW=1240x720` (размер окна), `LOOPVIZ_EXPLAIN=1` (границы раскладки каждого виджета, встроенный `explain` iced), `LOOPVIZ_GRID=1` (сетка 8 px и направляющие колонок; в окне — Ctrl+Shift+G), `LOOPVIZ_COLLAPSED=ТЕМА,МОДЫ` (свернуть разделы левой панели), `WGPU_POWER_PREF=low|high`.
 
 ## Горячие клавиши
 

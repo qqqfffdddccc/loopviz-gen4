@@ -207,6 +207,7 @@ pub enum Message {
     // вид
     ToggleSection(&'static str),
     ToggleFocus,
+    ToggleGrid,
     DismissToast,
     // служебное
     TakeScreenshot,
@@ -317,6 +318,8 @@ pub struct App {
     pub drag_hover: bool,
     pub focus_mode: bool,
     pub picker_open: bool,
+    /// Слой проверки вёрстки: сетка и направляющие.
+    pub grid: bool,
     // история
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -397,6 +400,7 @@ impl App {
             drag_hover: false,
             focus_mode: false,
             picker_open: false,
+            grid: std::env::var_os("LOOPVIZ_GRID").is_some(),
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
@@ -1311,6 +1315,7 @@ impl App {
                 }
             }
             Message::ToggleFocus => self.focus_mode = !self.focus_mode,
+            Message::ToggleGrid => self.grid = !self.grid,
             Message::DismissToast => self.toast = None,
             Message::TakeScreenshot => return window::oldest().and_then(window::screenshot).map(Message::Screenshot),
             Message::Screenshot(shot) => {
@@ -1428,6 +1433,7 @@ impl App {
                 ("z" | "я", false) => Some(Message::Undo),
                 ("z" | "я", true) | ("y" | "н", _) => Some(Message::Redo),
                 ("e" | "у", _) => Some(Message::StartExport),
+                ("g" | "п", true) => Some(Message::ToggleGrid),
                 _ => None,
             },
             Key::Character(c) if !cmd && (c == "f" || c == "а") => Some(Message::ToggleFocus),

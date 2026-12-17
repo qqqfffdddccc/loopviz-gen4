@@ -3,6 +3,7 @@
 mod app;
 mod catalog;
 mod cli;
+mod grid;
 mod player;
 mod preview;
 mod overlay;
@@ -20,7 +21,9 @@ pub const APP_ID: &str = "io.github.qqqfffdddccc.LoopViz";
 fn window_settings() -> iced::window::Settings {
     let icon = iced::window::icon::from_file_data(include_bytes!("../../../assets/icon/loopviz-256.png"), None).ok();
     #[allow(unused_mut)]
-    let mut settings = iced::window::Settings { size: iced::Size::new(1400.0, 900.0), min_size: Some(iced::Size::new(1240.0, 720.0)), icon, exit_on_close_request: false, ..Default::default() };
+    // Размер окна для проверок вёрстки: LOOPVIZ_WINDOW=1240x720.
+    let size = std::env::var("LOOPVIZ_WINDOW").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(iced::Size::new(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(iced::Size::new(1400.0, 900.0));
+    let mut settings = iced::window::Settings { size, min_size: Some(iced::Size::new(1240.0, 720.0).min(size)), icon, exit_on_close_request: false, ..Default::default() };
     #[cfg(target_os = "linux")]
     {
         settings.platform_specific.application_id = APP_ID.to_string();

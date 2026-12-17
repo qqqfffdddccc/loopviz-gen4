@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::app::{App, Choice, Message, Modal, NumField, Pending, Recent, ToastKind, BOTTOM, LEFT, RIGHT, TOP};
 use crate::catalog::CatalogEntry;
+use crate::grid::{Guide, GridOverlay};
 use crate::overlay::ZoneOverlay;
 use crate::preview::Preview;
 use crate::style::{self as ui, Edge};
@@ -112,7 +113,40 @@ fn plural(n: u32, one: &str, few: &str, many: &str) -> String {
 }
 
 impl App {
+    /// Вид окна; LOOPVIZ_EXPLAIN=1 обводит границы раскладки каждого виджета (встроенный `explain` iced) для проверок вёрстки.
     pub fn view(&self) -> Element<'_, Message> {
+        let mut root = self.view_root();
+        if std::env::var_os("LOOPVIZ_EXPLAIN").is_some() {
+            root = root.explain(Color { a: 0.55, ..Color::from_rgb8(0xe0, 0x00, 0x7a) });
+        }
+        if self.grid {
+            root = stack![root, canvas(self.grid_overlay()).width(Length::Fill).height(Length::Fill)].into();
+        }
+        root
+    }
+
+    /// Направляющие для слоя проверки вёрстки: края колонок, отступы, края полос и превью.
+    fn grid_overlay(&self) -> GridOverlay {
+        let (w, h) = (self.window.width, self.window.height);
+        let g = |x: f32, edge: bool| Guide { x, label: format!("{x:.0}"), edge };
+        let (pw, ph) = self.preview_size();
+        let (lw, lh) = (pw as f32 / self.scale, ph as f32 / self.scale);
+        if self.focus_mode {
+            let top = (h - (lh + 2.0 + 4.0 + crate::app::STAGE_CAPTION)) / 2.0;
+            return GridOverlay { guides: vec![], rows: vec![], preview: Some(iced::Rectangle { x: (w - lw) / 2.0, y: top, width: lw, height: lh }) };
+        }
+        let guides = vec![g(INSET, false), g(LEFT - INSET, false), g(LEFT, true), g(w - RIGHT, true), g(w - RIGHT + INSET, false), g(w - INSET, false)];
+        let stage_h = h - TOP - BOTTOM;
+        let top = TOP + (stage_h - (lh + 2.0 + 4.0 + crate::app::STAGE_CAPTION)) / 2.0;
+        let x = LEFT + (w - LEFT - RIGHT - lw) / 2.0;
+        GridOverlay {
+            guides,
+            rows: vec![(TOP, format!("верх {TOP:.0}")), (h - BOTTOM, format!("транспорт {:.0}", h - BOTTOM))],
+            preview: Some(iced::Rectangle { x, y: top + 1.0, width: lw, height: lh }),
+        }
+    }
+
+    fn view_root(&self) -> Element<'_, Message> {
         let main: Element<'_, Message> = if self.focus_mode {
             self.center()
         } else {
