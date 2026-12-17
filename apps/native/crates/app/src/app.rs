@@ -1,6 +1,6 @@
 //! Состояние и логика приложения. Источник правды — проект (`Project`); сцена для рендера собирается из него.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -26,11 +26,13 @@ use crate::waveform::WaveMessage;
 use crate::worker::{self, Reply, Request, SceneWorker};
 
 pub const ASPECT: f32 = 9.0 / 16.0;
-pub const LEFT: f32 = 330.0;
-pub const RIGHT: f32 = 310.0;
+pub const LEFT: f32 = 320.0;
+pub const RIGHT: f32 = 300.0;
 pub const TOP: f32 = 48.0;
-pub const BOTTOM: f32 = 124.0;
-pub const PAD: f32 = 12.0;
+pub const BOTTOM: f32 = 132.0;
+/// Поля сцены вокруг превью и строка FPS под ним.
+pub const STAGE_PAD: f32 = 24.0;
+pub const STAGE_CAPTION: f32 = 24.0;
 
 pub struct LoadedAudio {
     pub media: MediaRef,
@@ -114,6 +116,9 @@ pub enum Message {
     ReloadMods,
     RevealMods,
     // служебное
+    ToggleSection(&'static str),
+    TakeScreenshot,
+    Screenshot(window::Screenshot),
     SceneReady(Arc<Reply>),
     Tick,
     Poll,
@@ -181,6 +186,8 @@ pub struct App {
     pub scale: f32,
     pub fps: Fps,
     pub status: String,
+    /// Свёрнутые разделы левой панели.
+    pub collapsed: HashSet<&'static str>,
     /// Позиция для превью без звука (перемотка на паузе).
     paused_t: f32,
 }
@@ -237,9 +244,18 @@ impl App {
             scale: 1.0,
             fps: Fps::new(),
             status: "Перетащите в окно WAV, MP3, FLAC или MIDI".into(),
+            collapsed: HashSet::new(),
             paused_t: 0.0,
         };
         let mut tasks = vec![window::oldest().and_then(window::scale_factor).map(Message::ScaleFactor)];
+        // Снимок окна для проверок оформления: LOOPVIZ_SCREENSHOT=файл.png, LOOPVIZ_SCREENSHOT_AT=секунд.
+        if let Ok(list) = std::env::var("LOOPVIZ_COLLAPSED") {
+            app.collapsed = crate::view::SECTIONS.iter().copied().filter(|s| list.split(',').any(|x| x.trim() == *s)).collect();
+        }
+        if std::env::var_os("LOOPVIZ_SCREENSHOT").is_some() {
+            let at = std::env::var("LOOPVIZ_SCREENSHOT_AT").ok().and_then(|s| s.parse::<f32>().ok()).unwrap_or(4.0);
+            tasks.push(Task::perform(tokio::time::sleep(Duration::from_secs_f32(at)), |_| Message::TakeScreenshot));
+        }
         if let Some(secs) = std::env::var("LOOPVIZ_QUIT_AFTER").ok().and_then(|s| s.parse::<u64>().ok()) {
             tasks.push(Task::perform(tokio::time::sleep(Duration::from_secs(secs)), |_| Message::Quit));
         }
@@ -313,8 +329,8 @@ impl App {
     }
 
     pub fn preview_size(&self) -> (u32, u32) {
-        let w = (self.window.width - LEFT - RIGHT - PAD * 2.0).max(90.0);
-        let h = (self.window.height - TOP - BOTTOM - PAD * 2.0).max(160.0);
+        let w = (self.window.width - LEFT - RIGHT - STAGE_PAD * 2.0).max(90.0);
+        let h = (self.window.height - TOP - BOTTOM - STAGE_PAD * 2.0 - STAGE_CAPTION).max(160.0);
         let h = h.min(w / ASPECT);
         let w = h * ASPECT;
         (((w * self.scale).round() as u32).max(2), ((h * self.scale).round() as u32).max(2))
@@ -825,6 +841,21 @@ impl App {
                 self.sync();
             }
             Message::RevealMods => catalog::reveal(&catalog::mods_dir()),
+            Message::TakeScreenshot => return window::oldest().and_then(window::screenshot).map(Message::Screenshot),
+            Message::Screenshot(shot) => {
+                if let Some(path) = std::env::var_os("LOOPVIZ_SCREENSHOT") {
+                    let path = PathBuf::from(path);
+                    match crate::cli::write_png(&path, &shot.rgba, shot.size.width, shot.size.height) {
+                        Ok(()) => println!("[screenshot] {}", path.display()),
+                        Err(e) => eprintln!("[screenshot] {e}"),
+                    }
+                }
+            }
+            Message::ToggleSection(name) => {
+                if !self.collapsed.remove(name) {
+                    self.collapsed.insert(name);
+                }
+            }
             Message::SceneReady(reply) => {
                 self.frame = Some(reply.frame.clone());
                 self.scene_errors = reply.errors.clone();

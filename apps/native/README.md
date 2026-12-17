@@ -23,7 +23,7 @@ cargo test --workspace
 
 Встроенные модули собираются из `builtin-src` командой `bun build.ts` (из `builtin-src`); результат лежит в `builtin/` и вшивается в программу, так что для обычной сборки bun не нужен.
 
-Переменные для проверок: `LOOPVIZ_AUTOPLAY=1` (сразу играть), `LOOPVIZ_QUIT_AFTER=<секунд>`, `LOOPVIZ_FPS_LOG=1` (FPS превью в stdout), `LOOPVIZ_ENCODER=<кодировщик ffmpeg>`, `LOOPVIZ_PROFILE=1` (время JS и разбора 2D-модов), `WGPU_POWER_PREF=low|high`.
+Переменные для проверок: `LOOPVIZ_AUTOPLAY=1` (сразу играть), `LOOPVIZ_QUIT_AFTER=<секунд>`, `LOOPVIZ_FPS_LOG=1` (FPS превью в stdout), `LOOPVIZ_ENCODER=<кодировщик ffmpeg>`, `LOOPVIZ_PROFILE=1` (время JS и разбора 2D-модов), `LOOPVIZ_SCREENSHOT=<файл.png>` и `LOOPVIZ_SCREENSHOT_AT=<секунд>` (снимок окна средствами iced), `LOOPVIZ_COLLAPSED=ТЕМА,МОДЫ` (свернуть разделы левой панели), `WGPU_POWER_PREF=low|high`.
 
 ## Устройство
 
@@ -31,11 +31,11 @@ cargo test --workspace
 crates/core    звук (декодирование, разбор), MIDI, таймлайн, раскладка, тема (OKLCH), пост, проект, сборка FrameInput
 crates/mods    хост модов на QuickJS, API v2 (prelude.js), список команд 2D, шейдеры GLSL -> WGSL (naga), шрифты, картинки
 crates/render  слои модов (шейдеры в float16, 2D через vello), compositor (слоты, растушёвка, bloom, зерно), экспорт
-crates/app     интерфейс iced, плеер, поток сцены, каталог модов, режимы без окна
+crates/app     интерфейс iced (оформление в style.rs), плеер, поток сцены, каталог модов, режимы без окна
 builtin-src    встроенные модули: TS-исходники v2 и сборка bun (build.ts); hero-модули собираются из packages/modules-builtin
 builtin        собранные встроенные модули (16 штук, вшиваются в программу)
 examples/mods  примеры модов v2 и документация API для авторов модов
-assets/fonts   встроенные шрифты (OFL)
+assets/fonts   встроенные шрифты (OFL); ui/ — JetBrains Mono 400 и 700 для интерфейса, склеены из подмножеств fontsource
 ```
 
 Кадр устроен так:
@@ -69,7 +69,6 @@ assets/fonts   встроенные шрифты (OFL)
 - Сборки под Windows и macOS не проверялись; ffmpeg не поставляется вместе с программой.
 - Тень у 2D-фигур, которые не скруглённый прямоугольник, приближается размытым прямоугольником их границ.
 - Цвет в параметрах мода задаётся строкой `#rrggbb`, без палитры.
-- Интерфейс в стандартной светлой теме iced, без собственного оформления.
 - Автотесты Tauri-версии (моды, экспорт, проект) не перенесены. Логика встроенных модулей по-прежнему проверяется тестами TS в `packages/modules-builtin`, потому что модули её импортируют.
 
 ## Скорость (ноутбук: NVIDIA RTX 2070 Super Max-Q, экран 144 Гц)

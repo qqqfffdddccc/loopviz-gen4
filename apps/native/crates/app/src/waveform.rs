@@ -4,8 +4,10 @@
 use std::sync::Arc;
 
 use iced::mouse;
-use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
+use iced::widget::canvas::{self, Event, Frame, Geometry};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
+
+use crate::style;
 
 #[derive(Clone, Debug)]
 pub enum WaveMessage {
@@ -21,8 +23,8 @@ pub struct Waveform {
     pub fragment: (f32, f32),
     /// Время файла под плейхедом.
     pub playhead: f32,
-    pub accent: Color,
-    pub ink: Color,
+    /// Длина такта в секундах: по ней рисуется сетка.
+    pub bar: f32,
 }
 
 #[derive(Default)]
@@ -70,8 +72,17 @@ impl canvas::Program<WaveMessage> for Waveform {
     fn draw(&self, state: &DragState, renderer: &Renderer, _theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), Color::from_rgb8(0x1b, 0x1b, 0x1d));
         let Some(peaks) = &self.peaks else {
+            frame.fill_text(canvas::Text {
+                content: "ВОЛНА ПОЯВИТСЯ ПОСЛЕ ЗАГРУЗКИ АУДИО".into(),
+                position: Point::new(w / 2.0, h / 2.0),
+                color: style::MUTED,
+                size: style::SMALL.into(),
+                font: style::UI_FONT,
+                align_x: iced::advanced::text::Alignment::Center,
+                align_y: iced::alignment::Vertical::Center,
+                ..canvas::Text::default()
+            });
             return vec![frame.into_geometry()];
         };
         let x_of = |t: f32| t / self.duration.max(1e-3) * w;
@@ -79,7 +90,16 @@ impl canvas::Program<WaveMessage> for Waveform {
             (Some(a), Some(b)) => (a.min(b), a.max(b)),
             _ => self.fragment,
         };
-        frame.fill_rectangle(Point::new(x_of(f0), 0.0), Size::new((x_of(f1) - x_of(f0)).max(1.0), h), Color { a: 0.18, ..self.accent });
+        // Сетка тактов, если такты не слишком частые.
+        if self.bar > 0.0 && x_of(self.bar) >= 6.0 {
+            let mut t = 0.0;
+            while t <= self.duration {
+                let x = x_of(t).round() + 0.5;
+                frame.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), Color { a: 0.55, ..style::LINE });
+                t += self.bar;
+            }
+        }
+        frame.fill_rectangle(Point::new(x_of(f0), 0.0), Size::new((x_of(f1) - x_of(f0)).max(1.0), h), Color { a: 0.12, ..style::ACCENT });
         // Столбики: на каждый пиксель берутся крайние значения пиков.
         let points = peaks.len() / 2;
         let cols = w.max(1.0) as usize;
@@ -94,14 +114,18 @@ impl canvas::Program<WaveMessage> for Waveform {
             }
             let x = c as f32;
             let t = x / w * self.duration;
-            let color = if t >= f0 && t <= f1 { self.accent } else { Color { a: 0.45, ..self.ink } };
-            frame.fill_rectangle(Point::new(x, mid - hi * mid * 0.9), Size::new(1.0, ((hi - lo) * mid * 0.9).max(1.0)), color);
+            let color = if t >= f0 && t <= f1 { style::ACCENT } else { Color { a: 0.55, ..style::MUTED } };
+            frame.fill_rectangle(Point::new(x, mid - hi * mid * 0.86), Size::new(1.0, ((hi - lo) * mid * 0.86).max(1.0)), color);
         }
         for t in [f0, f1] {
-            frame.stroke(&Path::line(Point::new(x_of(t), 0.0), Point::new(x_of(t), h)), Stroke::default().with_color(self.accent).with_width(1.5));
+            let x = x_of(t).round();
+            frame.fill_rectangle(Point::new(x - 1.0, 0.0), Size::new(2.0, h), style::ACCENT_DEEP);
+            // Ушки на концах фрагмента.
+            frame.fill_rectangle(Point::new(x - 4.0, 0.0), Size::new(8.0, 3.0), style::ACCENT_DEEP);
+            frame.fill_rectangle(Point::new(x - 4.0, h - 3.0), Size::new(8.0, 3.0), style::ACCENT_DEEP);
         }
-        let px = x_of(self.playhead);
-        frame.stroke(&Path::line(Point::new(px, 0.0), Point::new(px, h)), Stroke::default().with_color(Color::WHITE).with_width(1.0));
+        let px = x_of(self.playhead).round();
+        frame.fill_rectangle(Point::new(px - 0.5, 0.0), Size::new(1.5, h), style::INK);
         vec![frame.into_geometry()]
     }
 

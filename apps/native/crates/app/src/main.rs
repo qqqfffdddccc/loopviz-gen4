@@ -5,6 +5,7 @@ mod catalog;
 mod cli;
 mod player;
 mod preview;
+mod style;
 mod view;
 mod waveform;
 mod worker;
@@ -29,7 +30,10 @@ fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(|app: &App| format!("{}{} — LoopViz", app.project.name, if app.dirty { " ●" } else { "" }))
         .subscription(App::subscription)
-        .theme(|_: &App| iced::Theme::Light)
+        .theme(|_: &App| style::theme())
+        .font(style::FONT_REGULAR)
+        .font(style::FONT_BOLD)
+        .default_font(style::UI_FONT)
         .window_size((1400.0, 900.0))
         .run()
 }

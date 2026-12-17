@@ -17,7 +17,7 @@ use loopviz_render::export::{self, Codec, ExportConfig, ExportEvent};
 use loopviz_render::renderer::FrameRenderer;
 use loopviz_render::scene::{SceneBuilder, SceneSpec, SlotModule};
 
-fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);
