@@ -5,7 +5,9 @@ mod catalog;
 mod cli;
 mod player;
 mod preview;
+mod overlay;
 mod style;
+mod thumbs;
 mod view;
 mod waveform;
 mod worker;
@@ -18,7 +20,7 @@ pub const APP_ID: &str = "io.github.qqqfffdddccc.LoopViz";
 fn window_settings() -> iced::window::Settings {
     let icon = iced::window::icon::from_file_data(include_bytes!("../../../assets/icon/loopviz-256.png"), None).ok();
     #[allow(unused_mut)]
-    let mut settings = iced::window::Settings { size: iced::Size::new(1400.0, 900.0), min_size: Some(iced::Size::new(1100.0, 700.0)), icon, ..Default::default() };
+    let mut settings = iced::window::Settings { size: iced::Size::new(1400.0, 900.0), min_size: Some(iced::Size::new(1240.0, 720.0)), icon, exit_on_close_request: false, ..Default::default() };
     #[cfg(target_os = "linux")]
     {
         settings.platform_specific.application_id = APP_ID.to_string();

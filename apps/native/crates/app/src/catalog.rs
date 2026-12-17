@@ -21,8 +21,8 @@ pub struct CatalogEntry {
     pub description: String,
     /// Схема параметров (для инспектора) в порядке объявления.
     pub params: serde_json::Value,
+    pub version: String,
     /// Папка мода пользователя.
-    #[allow(dead_code)]
     pub dir: Option<PathBuf>,
 }
 
@@ -87,6 +87,7 @@ fn read_mod(dir: &Path, scene: &mut SceneBuilder) -> Result<CatalogEntry, String
         hidden: false,
         description: manifest.description.unwrap_or_default(),
         params: info.params,
+        version: manifest.version.clone(),
         dir: Some(dir.to_path_buf()),
     })
 }
@@ -108,6 +109,7 @@ pub fn load(scene: &mut SceneBuilder) -> (Vec<CatalogEntry>, Vec<ModProblem>) {
                 hidden: extra.hidden,
                 description: manifest.description.unwrap_or_default(),
                 params: info.params,
+                version: manifest.version.clone(),
                 dir: None,
             }),
             Err(e) => problems.push(ModProblem { folder: b.id.into(), error: e }),
@@ -190,9 +192,70 @@ pub fn install(source: &Path, replace: bool) -> Result<String, String> {
     Ok(id)
 }
 
+/// Открывает файл или папку программой системы по умолчанию.
+pub fn open_path(path: &Path) {
+    let cmd = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let _ = std::process::Command::new(cmd).arg(path).spawn();
+}
+
 /// Открывает папку в файловом менеджере системы.
 pub fn reveal(path: &Path) {
     let _ = std::fs::create_dir_all(path);
-    let cmd = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
-    let _ = std::process::Command::new(cmd).arg(path).spawn();
+    open_path(path);
+}
+
+/// Показывает файл в его папке, выделенным, где система это умеет.
+pub fn reveal_file(file: &Path) {
+    use std::process::Command;
+    if cfg!(target_os = "macos") {
+        let _ = Command::new("open").arg("-R").arg(file).spawn();
+        return;
+    }
+    if cfg!(windows) {
+        let _ = Command::new("explorer").arg(format!("/select,{}", file.display())).spawn();
+        return;
+    }
+    // Linux: интерфейс FileManager1 есть у Dolphin, Nautilus, Nemo, Thunar; без него открывается папка.
+    let uri = format!("file://{}", file.display());
+    let shown = Command::new("dbus-send")
+        .args(["--session", "--print-reply", "--dest=org.freedesktop.FileManager1", "--type=method_call", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems"])
+        .arg(format!("array:string:{uri}"))
+        .arg("string:")
+        .status()
+        .is_ok_and(|s| s.success());
+    if !shown {
+        if let Some(dir) = file.parent() {
+            open_path(dir);
+        }
+    }
+}
+
+/// Удаляет папку мода пользователя. Удаляются только папки внутри папки модов.
+pub fn remove(dir: &Path) -> Result<(), String> {
+    let root = mods_dir().canonicalize().map_err(|e| e.to_string())?;
+    let target = dir.canonicalize().map_err(|e| e.to_string())?;
+    if target.parent() != Some(root.as_path()) {
+        return Err("папка не из папки модов".into());
+    }
+    std::fs::remove_dir_all(&target).map_err(|e| e.to_string())
+}
+
+/// Отпечаток папки модов: меняется, когда в ней что-то добавили, удалили или сохранили.
+pub fn signature() -> u64 {
+    fn walk(dir: &Path, depth: usize, acc: &mut u64) {
+        let Ok(read) = std::fs::read_dir(dir) else { return };
+        for e in read.filter_map(Result::ok) {
+            let Ok(meta) = e.metadata() else { continue };
+            let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
+            let name = e.file_name();
+            let h = name.to_string_lossy().bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211));
+            *acc = acc.wrapping_add(h ^ mtime.rotate_left(17) ^ meta.len());
+            if meta.is_dir() && depth < 3 {
+                walk(&e.path(), depth + 1, acc);
+            }
+        }
+    }
+    let mut acc = 0u64;
+    walk(&mods_dir(), 0, &mut acc);
+    acc
 }
