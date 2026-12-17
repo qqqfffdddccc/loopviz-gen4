@@ -1,49 +1,93 @@
-//! Оформление интерфейса: бумага, тушь, тонкие линии и моноширинный шрифт, как у LoopViz.
-//! Здесь цвета, шрифты и конструкторы виджетов с готовыми стилями; `view.rs` собирает из них экран.
+//! Оформление интерфейса по швейцарским правилам: одна сетка 8 px, четыре кегля, два размера контролов,
+//! бумага и тушь с одним акцентом, нулевые радиусы, одна тень. Все размеры и цвета — токены отсюда;
+//! `view.rs` собирает экран только из этих конструкторов. Проверка: Ctrl+Shift+G (сетка и направляющие).
 
 use iced::border::{self, Border};
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
+use iced::widget::text::LineHeight;
 use iced::widget::{
-    button, checkbox, container, overlay::menu, pick_list, progress_bar, rule, scrollable, slider, text, text_input, Button, Checkbox, Container, PickList,
-    Scrollable, Slider, Text, TextInput,
+    button, checkbox, column, container, overlay::menu, pick_list, progress_bar, rich_text, row, rule, scrollable, slider, span, text, text_input, Button, Checkbox, Container,
+    PickList, Scrollable, Slider, Space, Text, TextInput,
 };
-use iced::{Background, Color, Element, Font, Length, Padding, Shadow, Theme, Vector};
+use iced::{Alignment, Background, Color, Element, Font, Length, Padding, Shadow, Theme, Vector};
 
 use crate::app::Message;
+use crate::icons::{icon as svg_icon, Icon};
+
+// ---------- цвет: 60 бумага · 30 тушь и серый · 10 акцент ----------
 
 pub const PAPER: Color = rgb(0xf4, 0xf1, 0xea);
-/// Чуть темнее бумаги: сцена с превью, подложка волны, наведение.
+/// Вторая поверхность: сцена, подложка волны, наведение, фокус поля.
 pub const PAPER_DEEP: Color = rgb(0xea, 0xe6, 0xdc);
 pub const INK: Color = rgb(0x2a, 0x2a, 0x2e);
-/// Подписи и второстепенный текст: 5,3 : 1 на бумаге (WCAG AA).
+/// Подписи: 5,3 : 1 на бумаге.
 pub const MUTED: Color = rgb(0x66, 0x63, 0x5a);
-/// Неактивное и фоновое: незаполненная часть ползунка, волна вне фрагмента (3,2 : 1).
+/// Неактивное, незаполненная часть ползунка (3,2 : 1).
 pub const FAINT: Color = rgb(0x8a, 0x87, 0x7f);
 pub const LINE: Color = rgb(0xcf, 0xca, 0xbd);
+/// Акцент ролика: края фрагмента, отметка «не сохранено».
 pub const ACCENT: Color = rgb(0xff, 0x5e, 0x30);
 pub const ACCENT_DEEP: Color = rgb(0xe0, 0x48, 0x1e);
-pub const DANGER: Color = rgb(0xb4, 0x2a, 0x16);
-/// Заливка главной кнопки: белый текст на ней 5,2 : 1.
+/// Главное действие (экспорт): белый текст 5,2 : 1.
 pub const ACTION: Color = rgb(0xc2, 0x41, 0x0c);
 pub const ACTION_DEEP: Color = rgb(0x9a, 0x34, 0x12);
+/// Ошибка отличается не только цветом, но и формой: полоса слева и слово «Ошибка».
+pub const DANGER: Color = rgb(0xb4, 0x2a, 0x16);
 pub const SUCCESS: Color = rgb(0x2f, 0x6b, 0x3a);
 
-/// Размеры текста.
-pub const BASE: f32 = 12.0;
-pub const SMALL: f32 = 11.0;
-pub const TINY: f32 = 10.0;
+// ---------- сетка и ритм ----------
 
-pub const UI_FONT: Font = Font::with_name("JetBrains Mono");
-pub const UI_BOLD: Font = Font { family: Family::Name("JetBrains Mono"), weight: Weight::Bold, ..Font::DEFAULT };
-pub const FONT_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/ui/JetBrainsMono-Regular.ttf");
-pub const FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/ui/JetBrainsMono-Bold.ttf");
+/// Шкала отступов: 4 · 8 · 12 · 16 · 24 · 32 · 48.
+pub const S1: f32 = 4.0;
+pub const S2: f32 = 8.0;
+pub const S3: f32 = 12.0;
+pub const S4: f32 = 16.0;
+pub const S6: f32 = 24.0;
+#[allow(dead_code)]
+pub const S8: f32 = 32.0;
+#[allow(dead_code)]
+pub const S12: f32 = 48.0;
+/// Высота контролов в панелях и в верхней полосе с окнами.
+pub const H_SM: f32 = 24.0;
+pub const H_LG: f32 = 32.0;
+
+// ---------- типографика: 11/16 · 13/20 · 16/24 · 24/32 ----------
+
+pub const T_LABEL: f32 = 11.0;
+pub const T_BODY: f32 = 13.0;
+pub const T_TITLE: f32 = 16.0;
+pub const T_DISPLAY: f32 = 24.0;
+/// Старые имена для холстов (волна, слой зон, сетка).
+pub const SMALL: f32 = T_LABEL;
+pub const TINY: f32 = T_LABEL;
+
+const fn lh(px: f32) -> LineHeight {
+    LineHeight::Absolute(iced::Pixels(px))
+}
+
+pub const UI_FONT: Font = Font::with_name("IBM Plex Sans");
+pub const UI_SEMI: Font = Font { family: Family::Name("IBM Plex Sans"), weight: Weight::Semibold, ..Font::DEFAULT };
+pub const UI_BOLD: Font = Font { family: Family::Name("IBM Plex Sans"), weight: Weight::Bold, ..Font::DEFAULT };
+/// Цифры, которые меняются (время, значения, кадры): моноширинные, чтобы не прыгали.
+pub const NUM: Font = Font::with_name("IBM Plex Mono");
+pub const FONTS: [&[u8]; 4] = [
+    include_bytes!("../../../assets/fonts/ui/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/ui/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/ui/IBMPlexSans-Bold.ttf"),
+    include_bytes!("../../../assets/fonts/ui/IBMPlexMono-Regular.ttf"),
+];
+
+// ---------- поверхности ----------
+
+/// Единственная тень: у того, что лежит поверх (окно, панель, список).
+pub const SHADOW: Shadow = Shadow { color: Color { r: 0.165, g: 0.165, b: 0.18, a: 0.16 }, offset: Vector::new(0.0, 8.0), blur_radius: 24.0 };
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
 }
 
-fn alpha(c: Color, a: f32) -> Color {
+pub fn alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
@@ -51,27 +95,60 @@ fn line(color: Color) -> Border {
     Border { color, width: 1.0, radius: border::Radius::default() }
 }
 
+/// Без рамки: ширина 0 (прозрачная рамка шириной 1 съела бы тонкие заливки, например дорожку ползунка).
+fn no_border() -> Border {
+    Border::default()
+}
+
 pub fn theme() -> Theme {
     Theme::custom("LoopViz", Palette { background: PAPER, text: INK, primary: INK, success: INK, warning: ACCENT, danger: DANGER })
 }
 
+// ---------- числа ----------
+
+/// Число с десятичной запятой: 12,31.
+pub fn num_fmt(v: f32, digits: usize) -> String {
+    format!("{v:.digits$}").replace('.', ",")
+}
+
+/// Значение с единицей через неразрывный пробел: «12,31 с».
+pub fn unit(value: impl std::fmt::Display, unit: &str) -> String {
+    format!("{value}\u{00A0}{unit}")
+}
+
 // ---------- текст ----------
 
+/// Основной текст и значения: 13/20.
 pub fn label<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(s).size(BASE)
+    text(s).size(T_BODY).line_height(lh(20.0))
 }
 
-/// Подпись поля: приглушённая.
+/// Подпись поля и служебное: 11/16, серый.
 pub fn caption<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(s).size(BASE).color(MUTED)
+    text(s).size(T_LABEL).line_height(lh(16.0)).color(MUTED)
 }
 
-/// Мелкая служебная строка (FPS, подписи образцов).
-pub fn meta<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(s).size(SMALL).color(MUTED)
+/// Выделенный текст: 13/20 полужирный.
+pub fn strong<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
+    label(s).font(UI_SEMI)
 }
 
-/// Подпись поля: из «ГЛУБИНА НЕБА» делает «Глубина неба». Латиница (MIDI, BPM, HEVC) остаётся как есть.
+/// Заголовок: 16/24 жирный.
+pub fn title<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
+    text(s).size(T_TITLE).line_height(lh(24.0)).font(UI_BOLD)
+}
+
+/// Значение-число: 13/20 моноширинный.
+pub fn num<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
+    label(s).font(NUM)
+}
+
+/// Крупные цифры (время): 24/32 моноширинный.
+pub fn display<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
+    text(s).size(T_DISPLAY).line_height(lh(32.0)).font(NUM)
+}
+
+/// Подпись поля из схемы мода: «ГЛУБИНА НЕБА» → «Глубина неба». Латиница (MIDI, BPM) остаётся как есть.
 pub fn sentence(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for (i, word) in s.split(' ').enumerate() {
@@ -79,11 +156,7 @@ pub fn sentence(s: &str) -> String {
             out.push(' ');
         }
         let latin = word.chars().any(|c| c.is_ascii_alphabetic()) && !word.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
-        if latin {
-            out.push_str(word);
-        } else {
-            out.push_str(&word.to_lowercase());
-        }
+        out.push_str(&if latin { word.to_string() } else { word.to_lowercase() });
     }
     let mut chars = out.chars();
     match chars.next() {
@@ -92,64 +165,157 @@ pub fn sentence(s: &str) -> String {
     }
 }
 
-pub fn strong<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(s).size(BASE).font(UI_BOLD)
+/// Обрезка в одну строку с многоточием посередине: начало и расширение файла остаются видны.
+pub fn ellipsize(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max || max < 5 {
+        return s.to_string();
+    }
+    let tail = (max - 1) / 3;
+    let head = max - 1 - tail;
+    let start: String = s.chars().take(head).collect();
+    let end: String = s.chars().skip(n - tail).collect();
+    format!("{start}…{end}")
 }
 
-pub fn error<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(s).size(SMALL).color(DANGER)
+/// Обрезка в конце: для имён модулей и пунктов списков.
+pub fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>())
+    }
+}
+
+/// Сообщение об ошибке: полоса слева, слово «Ошибка», красный текст. Отличается формой, а не только цветом.
+pub fn error<'a>(s: impl Into<String>) -> Element<'a, Message> {
+    flagged(DANGER, format!("Ошибка: {}", s.into()))
+}
+
+/// Предупреждение без ошибки (зона скрыта и т. п.): серая полоса.
+pub fn warn<'a>(s: impl Into<String>) -> Element<'a, Message> {
+    flagged(FAINT, s.into())
+}
+
+fn flagged<'a>(c: Color, s: String) -> Element<'a, Message> {
+    let color = if c == DANGER { DANGER } else { INK };
+    row![container(Space::new()).width(2).height(Length::Fill).style(move |_| container::Style::default().background(c)), text(s).size(T_LABEL).line_height(lh(16.0)).color(color)]
+        .spacing(S2)
+        .height(Length::Shrink)
+        .into()
 }
 
 // ---------- кнопки ----------
 
-/// Текстовая кнопка без рамки: основное действие интерфейса.
-pub fn ghost<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
-    button(text(s).size(BASE).font(UI_BOLD)).padding([3, 6]).style(ghost_style)
+fn btn_text<'a>(s: impl text::IntoFragment<'a>) -> Text<'a> {
+    text(s).size(12.0).line_height(lh(16.0)).font(UI_SEMI)
 }
 
-/// Тихая кнопка: второстепенное действие, приглушённая до наведения.
-pub fn quiet<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
-    button(text(s).size(SMALL)).padding([2, 6]).style(|_, status| {
-        let text_color = match status {
-            button::Status::Hovered | button::Status::Pressed => INK,
-            _ => MUTED,
+fn plain(_: &Theme, status: button::Status) -> button::Style {
+    let (bg, fg) = match status {
+        button::Status::Hovered => (PAPER_DEEP, INK),
+        button::Status::Pressed => (LINE, INK),
+        button::Status::Disabled => (Color::TRANSPARENT, FAINT),
+        button::Status::Active => (Color::TRANSPARENT, INK),
+    };
+    button::Style { background: Some(bg.into()), text_color: fg, border: no_border(), shadow: Shadow::default(), snap: true }
+}
+
+/// Текстовое действие: ЗАГЛАВНЫЕ 12 полужирные, высота 24, подложка при наведении.
+pub fn action<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
+    button(container(btn_text(s)).center_y(Length::Fill)).height(H_SM).padding([0.0, S2]).style(plain)
+}
+
+/// То же в верхней полосе: высота 32.
+pub fn action_lg<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
+    button(container(btn_text(s)).center_y(Length::Fill)).height(H_LG).padding([0.0, S3]).style(plain)
+}
+
+/// Действие со значком: значок 16 + слово.
+pub fn icon_action<'a>(i: Icon, s: impl text::IntoFragment<'a>, hanging: bool) -> Button<'a, Message> {
+    let left = if hanging { 0.0 } else { S2 };
+    button(row![svg_icon(i, 16.0, INK), btn_text(s)].spacing(S1).align_y(Alignment::Center).height(Length::Fill))
+        .height(H_SM)
+        .padding(Padding { top: 0.0, bottom: 0.0, left, right: S2 })
+        .style(plain)
+}
+
+/// Квадратная кнопка-значок: 24 или 32.
+pub fn icon_btn<'a>(i: Icon, enabled: bool, size: f32) -> Button<'a, Message> {
+    button(container(svg_icon(i, 16.0, if enabled { INK } else { FAINT })).center(Length::Fill)).width(size).height(size).padding(0).style(plain)
+}
+
+/// Подчёркнутая ссылка-действие: второстепенное, но заметно нажимаемое (не путать с серой подписью).
+pub fn link<'a>(s: impl Into<String>) -> Button<'a, Message> {
+    let s: String = s.into();
+    button(rich_text![span::<(), Font>(s).underline(true)].size(T_LABEL).line_height(lh(16.0)).color(INK))
+        .padding(0)
+        .style(|_, status| {
+            let fg = match status {
+                button::Status::Disabled => FAINT,
+                button::Status::Hovered | button::Status::Pressed => ACTION,
+                button::Status::Active => INK,
+            };
+            button::Style { background: None, text_color: fg, border: no_border(), shadow: Shadow::default(), snap: true }
+        })
+}
+
+/// Залитая тушью кнопка: главное нейтральное действие (пуск, сохранить в окне вопроса).
+pub fn solid<'a>(s: impl text::IntoFragment<'a>, h: f32) -> Button<'a, Message> {
+    button(container(btn_text(s)).center_y(Length::Fill)).height(h).padding([0.0, if h > H_SM { S4 } else { S3 }]).style(|_, status| {
+        let (bg, fg) = match status {
+            button::Status::Hovered => (rgb(0x44, 0x44, 0x4a), PAPER),
+            button::Status::Pressed => (rgb(0x11, 0x11, 0x14), PAPER),
+            button::Status::Disabled => (LINE, MUTED),
+            button::Status::Active => (INK, PAPER),
         };
-        button::Style { text_color, ..ghost_style(&Theme::Light, status) }
+        button::Style { background: Some(bg.into()), text_color: fg, border: no_border(), shadow: Shadow::default(), snap: true }
     })
 }
 
-/// Залитая тушью кнопка: главное действие блока.
-pub fn solid<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
-    button(text(s).size(BASE).font(UI_BOLD)).padding([5, 12]).style(solid_style)
+/// Кнопка-обводка: пара к залитой той же высоты.
+pub fn outline<'a>(s: impl text::IntoFragment<'a>, h: f32) -> Button<'a, Message> {
+    button(container(btn_text(s)).center_y(Length::Fill)).height(h).padding([0.0, if h > H_SM { S4 } else { S3 }]).style(|_, status| {
+        let (bg, border) = match status {
+            button::Status::Hovered => (PAPER_DEEP, INK),
+            button::Status::Pressed => (LINE, INK),
+            button::Status::Disabled => (Color::TRANSPARENT, LINE),
+            button::Status::Active => (Color::TRANSPARENT, INK),
+        };
+        let fg = if status == button::Status::Disabled { FAINT } else { INK };
+        button::Style { background: Some(bg.into()), text_color: fg, border: line(border), shadow: Shadow::default(), snap: true }
+    })
 }
 
-/// Акцентная кнопка: одно действие на экран (экспорт).
-pub fn accent<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
-    button(text(s).size(BASE).font(UI_BOLD)).padding([6, 12]).style(|_, status| {
-        let background = match status {
-            button::Status::Hovered | button::Status::Pressed => ACTION_DEEP,
+/// Главное действие окна: одно на экран (экспорт).
+pub fn primary<'a>(s: impl text::IntoFragment<'a>, h: f32) -> Button<'a, Message> {
+    button(container(text(s).size(12.0).line_height(lh(16.0)).font(UI_BOLD)).center_y(Length::Fill)).height(h).padding([0.0, S4]).style(|_, status| {
+        let bg = match status {
+            button::Status::Hovered => ACTION_DEEP,
+            button::Status::Pressed => rgb(0x7c, 0x2a, 0x0e),
             button::Status::Disabled => LINE,
             button::Status::Active => ACTION,
         };
-        let text_color = if status == button::Status::Disabled { MUTED } else { Color::WHITE };
-        button::Style { background: Some(background.into()), text_color, border: line(Color::TRANSPARENT), shadow: Shadow::default(), snap: true }
+        let fg = if status == button::Status::Disabled { MUTED } else { Color::WHITE };
+        button::Style { background: Some(bg.into()), text_color: fg, border: no_border(), shadow: Shadow::default(), snap: true }
     })
 }
 
-/// Вкладка сегментного переключателя.
+/// Сегмент переключателя: высота 24; выбранный залит тушью; `alert` — в слое ошибка.
 pub fn tab<'a>(s: impl text::IntoFragment<'a>, selected: bool) -> Button<'a, Message> {
     tab_alert(s, selected, false)
 }
 
-/// Вкладка; `alert` — в слое ошибка (красная рамка).
+/// Ширину сегмента задаёт вызывающий: сегменты одного переключателя равны.
 pub fn tab_alert<'a>(s: impl text::IntoFragment<'a>, selected: bool, alert: bool) -> Button<'a, Message> {
-    button(text(s).size(SMALL).font(UI_BOLD)).padding([4, 8]).style(move |_, status| {
+    button(container(text(s).size(T_LABEL).line_height(lh(16.0)).font(UI_SEMI)).center(Length::Fill)).height(H_SM).padding([0.0, S1]).style(move |_, status| {
+        let hot = if alert { DANGER } else { INK };
         if selected {
-            let bg = if alert { DANGER } else { INK };
-            return button::Style { background: Some(bg.into()), text_color: PAPER, border: line(bg), shadow: Shadow::default(), snap: true };
+            return button::Style { background: Some(hot.into()), text_color: PAPER, border: line(hot), shadow: Shadow::default(), snap: true };
         }
         let (bg, border) = match status {
-            button::Status::Hovered | button::Status::Pressed => (PAPER_DEEP, INK),
+            button::Status::Hovered => (PAPER_DEEP, hot),
+            button::Status::Pressed => (LINE, hot),
             _ => (Color::TRANSPARENT, if alert { DANGER } else { LINE }),
         };
         let fg = if alert { DANGER } else if status == button::Status::Disabled { FAINT } else { INK };
@@ -157,110 +323,81 @@ pub fn tab_alert<'a>(s: impl text::IntoFragment<'a>, selected: bool, alert: bool
     })
 }
 
-/// Карточка модуля в сетке выбора: миниатюра и имя, выбранная обведена.
+/// Карточка модуля в сетке: выбранная обведена тушью 2 px, наведение — серой рамкой 2 px.
 pub fn card<'a>(content: impl Into<Element<'a, Message>>, selected: bool) -> Button<'a, Message> {
-    button(content).padding(3).style(move |_, status| {
-        let border = if selected {
-            Border { color: INK, width: 2.0, radius: border::Radius::default() }
-        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-            Border { color: ACCENT_DEEP, width: 2.0, radius: border::Radius::default() }
-        } else {
-            line(LINE)
+    button(content).padding(S1).width(Length::Fill).style(move |_, status| {
+        let border = match (selected, status) {
+            (true, _) => Border { color: INK, width: 2.0, radius: border::Radius::default() },
+            (false, button::Status::Hovered | button::Status::Pressed) => Border { color: FAINT, width: 2.0, radius: border::Radius::default() },
+            _ => line(LINE),
         };
-        button::Style { background: Some(PAPER.into()), text_color: INK, border, shadow: Shadow::default(), snap: true }
+        let bg = if status == button::Status::Pressed { PAPER_DEEP } else { PAPER };
+        button::Style { background: Some(bg.into()), text_color: INK, border, shadow: Shadow::default(), snap: true }
     })
 }
 
-/// Квадратная кнопка со значком (стрелки порядка зон, очистка слота).
-pub fn icon<'a>(s: impl text::IntoFragment<'a>) -> Button<'a, Message> {
-    button(text(s).size(BASE).font(UI_BOLD).center()).width(22).height(22).padding(0).style(|_, status| {
-        let (bg, border, fg) = match status {
-            button::Status::Hovered | button::Status::Pressed => (PAPER_DEEP, INK, INK),
-            button::Status::Disabled => (Color::TRANSPARENT, alpha(LINE, 0.6), FAINT),
-            button::Status::Active => (Color::TRANSPARENT, LINE, INK),
-        };
-        button::Style { background: Some(bg.into()), text_color: fg, border: line(border), shadow: Shadow::default(), snap: true }
-    })
-}
-
-/// Строка-заголовок раздела, по щелчку сворачивает раздел.
-pub fn section_head<'a>(name: &'a str, open: bool) -> Button<'a, Message> {
-    let mark = if open { "−" } else { "+" };
+/// Заголовок раздела: номер моноширинным, название 16 жирным, стрелка сворачивания.
+pub fn section_head<'a>(number: &'a str, name: &'a str, open: bool) -> Button<'a, Message> {
     button(
-        iced::widget::row![text(name).size(SMALL).font(UI_BOLD), iced::widget::Space::new().width(Length::Fill), text(mark).size(15).color(MUTED)]
-            .align_y(iced::Alignment::Center),
+        row![
+            text(number).size(T_LABEL).line_height(lh(24.0)).font(NUM).color(MUTED),
+            title(name),
+            Space::new().width(Length::Fill),
+            svg_icon(if open { Icon::ChevronUp } else { Icon::ChevronDown }, 16.0, MUTED),
+        ]
+        .spacing(S2)
+        .align_y(Alignment::Center),
     )
-        .width(Length::Fill)
-        .padding([6, 0])
-        .style(|_, status| {
-            let text_color = if matches!(status, button::Status::Hovered | button::Status::Pressed) { ACCENT_DEEP } else { INK };
-            button::Style { background: None, text_color, border: line(Color::TRANSPARENT), shadow: Shadow::default(), snap: true }
-        })
+    .width(Length::Fill)
+    .padding([S4, 0.0])
+    .style(|_, status| {
+        let text_color = if matches!(status, button::Status::Hovered | button::Status::Pressed) { ACTION } else { INK };
+        button::Style { background: None, text_color, border: no_border(), shadow: Shadow::default(), snap: true }
+    })
 }
 
-fn ghost_style(_: &Theme, status: button::Status) -> button::Style {
-    let (bg, fg) = match status {
-        button::Status::Hovered => (PAPER_DEEP, INK),
-        button::Status::Pressed => (LINE, INK),
-        button::Status::Disabled => (Color::TRANSPARENT, FAINT),
-        button::Status::Active => (Color::TRANSPARENT, INK),
-    };
-    button::Style { background: Some(bg.into()), text_color: fg, border: line(Color::TRANSPARENT), shadow: Shadow::default(), snap: true }
+// ---------- поля: без рамки, с линейкой снизу; фокус — заливка ----------
+
+fn field_style(invalid: bool) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_, status| {
+        let bg = match status {
+            text_input::Status::Focused { .. } => PAPER_DEEP,
+            text_input::Status::Hovered => alpha(PAPER_DEEP, 0.55),
+            _ => Color::TRANSPARENT,
+        };
+        text_input::Style {
+            background: Background::Color(bg),
+            border: if invalid { Border { color: DANGER, width: 0.0, radius: border::Radius::default() } } else { no_border() },
+            icon: MUTED,
+            placeholder: FAINT,
+            value: INK,
+            selection: alpha(ACCENT, 0.3),
+        }
+    }
 }
 
-fn solid_style(_: &Theme, status: button::Status) -> button::Style {
-    let (bg, fg) = match status {
-        button::Status::Hovered | button::Status::Pressed => (ACCENT_DEEP, Color::WHITE),
-        button::Status::Disabled => (LINE, MUTED),
-        button::Status::Active => (INK, PAPER),
-    };
-    button::Style { background: Some(bg.into()), text_color: fg, border: line(Color::TRANSPARENT), shadow: Shadow::default(), snap: true }
+fn input_base<'a>(placeholder: &str, value: &str, invalid: bool) -> TextInput<'a, Message> {
+    // Без левого поля: значение стоит на той же направляющей, что и подпись над ним.
+    text_input(placeholder, value).size(T_BODY).line_height(lh(20.0)).padding(Padding { top: 2.0, bottom: 1.0, left: 0.0, right: S1 }).style(field_style(invalid))
 }
-
-// ---------- поля ----------
 
 pub fn input<'a>(placeholder: &str, value: &str) -> TextInput<'a, Message> {
-    text_input(placeholder, value).size(BASE).padding([4, 6]).style(input_style)
+    input_base(placeholder, value, false)
 }
 
-/// Поле без рамки до наведения: имя проекта в верхней полосе.
-/// Поле имени проекта: жирный текст, рамка тоньше обычной, чтобы оно читалось и как заголовок, и как поле.
-pub fn bare_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, Message> {
-    text_input(placeholder, value).size(BASE).font(UI_BOLD).padding([4, 6]).style(|t, status| {
-        let base = input_style(t, status);
-        match status {
-            text_input::Status::Active => text_input::Style { border: line(LINE), background: Background::Color(alpha(PAPER_DEEP, 0.5)), ..base },
-            _ => base,
-        }
-    })
-}
-
-/// Поле с проверкой: при ошибке красная рамка.
 pub fn checked_input<'a>(placeholder: &str, value: &str, invalid: bool) -> TextInput<'a, Message> {
-    text_input(placeholder, value).size(BASE).padding([4, 6]).style(move |t, status| {
-        let base = input_style(t, status);
-        if invalid {
-            text_input::Style { border: Border { color: DANGER, width: 2.0, radius: border::Radius::default() }, ..base }
-        } else {
-            base
-        }
-    })
+    input_base(placeholder, value, invalid)
 }
 
-fn input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
-    let border = match status {
-        text_input::Status::Focused { .. } => INK,
-        text_input::Status::Hovered => FAINT,
-        _ => LINE,
-    };
-    text_input::Style {
-        background: Background::Color(Color::TRANSPARENT),
-        border: line(border),
-        icon: MUTED,
-        placeholder: MUTED,
-        value: INK,
-        selection: alpha(ACCENT, 0.3),
-    }
+/// Линейка под полем или списком: 1 px; при ошибке — 2 px красная.
+pub fn under<'a>(control: impl Into<Element<'a, Message>>, invalid: bool) -> Element<'a, Message> {
+    let (c, h) = if invalid { (DANGER, 2.0) } else { (FAINT, 1.0) };
+    column![control.into(), container(Space::new()).width(Length::Fill).height(h).style(move |_| container::Style::default().background(c))].into()
+}
+
+/// Поле имени проекта в верхней полосе: 13 полужирный, без линейки, заливка при наведении и фокусе.
+pub fn bare_input<'a>(placeholder: &str, value: &str) -> TextInput<'a, Message> {
+    text_input(placeholder, value).size(T_BODY).line_height(lh(20.0)).font(UI_SEMI).padding(Padding { top: 0.0, bottom: 0.0, left: 0.0, right: S1 }).style(field_style(false))
 }
 
 pub fn pick<'a, T, L, V>(options: L, selected: Option<V>, on: impl Fn(T) -> Message + 'a) -> PickList<'a, T, L, V, Message>
@@ -270,84 +407,75 @@ where
     V: std::borrow::Borrow<T> + 'a,
 {
     pick_list(options, selected, on)
-        .text_size(BASE)
-        .padding([4, 6])
+        .text_size(T_BODY)
+        .text_line_height(lh(20.0))
+        .padding(Padding { top: 2.0, bottom: 1.0, left: 0.0, right: 0.0 })
         .width(Length::Fill)
         .style(|_, status| {
-            let border = match status {
-                pick_list::Status::Active => LINE,
-                _ => INK,
+            let bg = match status {
+                pick_list::Status::Opened { .. } => PAPER_DEEP,
+                pick_list::Status::Hovered => alpha(PAPER_DEEP, 0.55),
+                pick_list::Status::Active => Color::TRANSPARENT,
             };
-            pick_list::Style { text_color: INK, placeholder_color: MUTED, handle_color: MUTED, background: Color::TRANSPARENT.into(), border: line(border) }
+            pick_list::Style { text_color: INK, placeholder_color: FAINT, handle_color: INK, background: bg.into(), border: no_border() }
         })
-        .menu_style(|_| menu::Style {
-            background: PAPER.into(),
-            border: line(INK),
-            text_color: INK,
-            selected_text_color: PAPER,
-            selected_background: INK.into(),
-            shadow: Shadow { color: alpha(INK, 0.18), offset: Vector::new(0.0, 4.0), blur_radius: 12.0 },
-        })
+        .menu_style(|_| menu::Style { background: PAPER.into(), border: line(INK), text_color: INK, selected_text_color: PAPER, selected_background: INK.into(), shadow: SHADOW })
 }
 
 pub fn check<'a>(name: impl text::IntoFragment<'a>, value: bool) -> Checkbox<'a, Message> {
-    checkbox(value).label(name).text_size(BASE).size(13).spacing(8).style(|_, status| {
-        let (checked, hovered) = match status {
-            checkbox::Status::Active { is_checked } => (is_checked, false),
-            checkbox::Status::Hovered { is_checked } => (is_checked, true),
-            checkbox::Status::Disabled { is_checked } => (is_checked, false),
+    checkbox(value).label(name).text_size(T_BODY).text_line_height(lh(20.0)).size(12).spacing(S2).style(|_, status| {
+        let (checked, hovered, disabled) = match status {
+            checkbox::Status::Active { is_checked } => (is_checked, false, false),
+            checkbox::Status::Hovered { is_checked } => (is_checked, true, false),
+            checkbox::Status::Disabled { is_checked } => (is_checked, false, true),
         };
+        let edge = if disabled { FAINT } else { INK };
         let fill = match (checked, hovered) {
-            (true, false) => INK,
-            (true, true) => ACCENT_DEEP,
+            (true, _) => edge,
             (false, true) => PAPER_DEEP,
             (false, false) => Color::TRANSPARENT,
         };
-        checkbox::Style {
-            background: fill.into(),
-            icon_color: PAPER,
-            border: line(if hovered && !checked { INK } else if checked { fill } else { FAINT }),
-            text_color: Some(INK),
-        }
+        checkbox::Style { background: fill.into(), icon_color: PAPER, border: line(edge), text_color: Some(if disabled { FAINT } else { INK }) }
     })
 }
 
-/// Ползунок: тонкая линия, слева от ручки тушь, справа линия бумаги; ручка — кольцо.
+/// Ползунок: линия 2 px, слева тушь, справа серая; ручка — кольцо, при наведении крупнее (без цвета акцента).
 pub fn slide<'a>(range: std::ops::RangeInclusive<f32>, value: f32, on: impl Fn(f32) -> Message + 'a) -> Slider<'a, f32, Message> {
-    slider(range, value, on).height(14).style(|_, status| {
-        let handle = match status {
-            slider::Status::Active => INK,
-            _ => ACCENT_DEEP,
+    slider(range, value, on).height(16).style(|_, status| {
+        let radius = match status {
+            slider::Status::Active => 6.0,
+            _ => 7.0,
         };
         slider::Style {
-            rail: slider::Rail { backgrounds: (INK.into(), FAINT.into()), width: 2.0, border: border::rounded(1) },
-            handle: slider::Handle { shape: slider::HandleShape::Circle { radius: 6.0 }, background: handle.into(), border_width: 2.0, border_color: PAPER },
+            rail: slider::Rail { backgrounds: (INK.into(), FAINT.into()), width: 2.0, border: no_border() },
+            handle: slider::Handle { shape: slider::HandleShape::Circle { radius }, background: INK.into(), border_width: 2.0, border_color: PAPER },
         }
     })
 }
 
 pub fn progress<'a>(value: f32) -> iced::widget::ProgressBar<'a> {
-    progress_bar(0.0..=1.0, value).girth(4).style(|_| progress_bar::Style { background: LINE.into(), bar: ACCENT.into(), border: line(Color::TRANSPARENT) })
+    progress_bar(0.0..=1.0, value).girth(4).style(|_| progress_bar::Style { background: LINE.into(), bar: ACTION.into(), border: no_border() })
 }
 
 pub fn hline<'a>() -> rule::Rule<'a> {
     rule::horizontal(1).style(|_| rule::Style { color: LINE, radius: border::Radius::default(), fill_mode: rule::FillMode::Full, snap: true })
 }
 
+/// Вертикальная линейка колонки: продолжает края панелей через верхнюю полосу и транспорт.
+pub fn vline<'a>() -> Container<'a, Message> {
+    container(Space::new()).width(1).height(Length::Fill).style(|_| container::Style::default().background(LINE))
+}
+
 // ---------- контейнеры ----------
 
-/// Вертикальная прокрутка с тонкой полосой.
+/// Вертикальная прокрутка с тонкой полосой (без скруглений).
 pub fn scroll<'a>(content: impl Into<Element<'a, Message>>) -> Scrollable<'a, Message> {
     scrollable(content)
-        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(6).scroller_width(4).margin(2)))
+        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4).margin(2)))
         .height(Length::Fill)
         .style(|_, status| {
             let active = matches!(status, scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. } | scrollable::Status::Dragged { .. });
-            let rail = scrollable::Rail {
-                background: None,
-                border: line(Color::TRANSPARENT),
-                scroller: scrollable::Scroller { background: (if active { MUTED } else { alpha(LINE, 0.9) }).into(), border: border::rounded(2) },
-            };
+            let rail = scrollable::Rail { background: None, border: no_border(), scroller: scrollable::Scroller { background: (if active { MUTED } else { LINE }).into(), border: no_border() } };
             scrollable::Style {
                 container: container::Style::default(),
                 vertical_rail: rail,
@@ -358,80 +486,50 @@ pub fn scroll<'a>(content: impl Into<Element<'a, Message>>) -> Scrollable<'a, Me
         })
 }
 
-/// Панель с линией по одной стороне.
-pub enum Edge {
-    Right,
-    Left,
-    Top,
-    Bottom,
+pub fn surface<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    container(content).style(|_| container::Style::default().background(PAPER))
 }
 
-pub fn panel<'a>(content: impl Into<Element<'a, Message>>, edge: Edge) -> Container<'a, Message> {
-    let edge_line = container(iced::widget::Space::new()).style(|_| container::Style::default().background(LINE));
-    let body: Element<'a, Message> = match edge {
-        Edge::Right => iced::widget::row![container(content).width(Length::Fill).height(Length::Fill), edge_line.width(1).height(Length::Fill)].into(),
-        Edge::Left => iced::widget::row![edge_line.width(1).height(Length::Fill), container(content).width(Length::Fill).height(Length::Fill)].into(),
-        Edge::Top => iced::widget::column![edge_line.height(1).width(Length::Fill), container(content).width(Length::Fill).height(Length::Fill)].into(),
-        Edge::Bottom => iced::widget::column![container(content).width(Length::Fill).height(Length::Fill), edge_line.height(1).width(Length::Fill)].into(),
-    };
-    container(body).style(|_| container::Style::default().background(PAPER))
-}
-
-/// Сцена с превью: темнее бумаги, чтобы кадр читался как лист на столе.
+/// Сцена с превью.
 pub fn stage<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
     container(content).center(Length::Fill).style(|_| container::Style::default().background(PAPER_DEEP))
 }
 
-/// Тонкая рамка вокруг превью с мягкой тенью.
+/// Лист превью: рамка 1 px, без тени — он часть сцены, а не слой поверх.
 pub fn sheet<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
-    container(content).padding(1).style(|_| container::Style {
-        border: line(LINE),
-        shadow: Shadow { color: alpha(INK, 0.16), offset: Vector::new(0.0, 6.0), blur_radius: 24.0 },
-        background: Some(PAPER.into()),
-        ..container::Style::default()
-    })
+    container(content).padding(1).style(|_| container::Style { border: line(LINE), background: Some(PAPER.into()), ..container::Style::default() })
 }
 
-/// Цветная плашка (образцы цветов темы).
 pub fn chip<'a>(color: Color) -> Container<'a, Message> {
-    container(iced::widget::Space::new()).height(18).width(Length::Fill).style(move |_| container::Style {
-        background: Some(color.into()),
-        border: line(alpha(INK, 0.15)),
-        ..container::Style::default()
-    })
+    container(Space::new()).height(S4).width(Length::Fill).style(move |_| container::Style { background: Some(color.into()), border: line(alpha(INK, 0.15)), ..container::Style::default() })
 }
 
-/// Маленький квадрат-индикатор (несохранённые изменения).
 pub fn dot<'a>(color: Color) -> Container<'a, Message> {
-    container(iced::widget::Space::new()).width(7).height(7).style(move |_| container::Style::default().background(color))
+    container(Space::new()).width(8).height(8).style(move |_| container::Style::default().background(color))
 }
 
-pub fn pad(v: f32, h: f32) -> Padding {
-    Padding { top: v, bottom: v, left: h, right: h }
-}
-
-/// Подсказка при наведении: тёмная плашка с текстом.
+/// Подсказка при наведении: тёмная плашка 11/16.
 pub fn hint<'a>(content: impl Into<Element<'a, Message>>, tip: &'a str) -> Element<'a, Message> {
     iced::widget::tooltip(
         content,
-        container(text(tip).size(SMALL).color(PAPER)).padding([5, 8]).max_width(280).style(|_| container::Style::default().background(INK)),
+        container(text(tip).size(T_LABEL).line_height(lh(16.0)).color(PAPER)).padding([S1, S2]).max_width(280).style(|_| container::Style::default().background(INK)),
         iced::widget::tooltip::Position::Bottom,
     )
-    .gap(4)
+    .gap(S1)
     .into()
 }
 
-/// Подпись поля с подсказкой: знак «?» рядом говорит, что подсказка есть.
+/// Подпись с подсказкой: подчёркнута, значка «?» нет.
 pub fn caption_hint<'a>(name: String, tip: &'a str) -> Element<'a, Message> {
-    hint(iced::widget::row![caption(name), text("?").size(SMALL).color(FAINT)].spacing(4), tip)
+    hint(rich_text![span::<(), Font>(name).underline(true)].size(T_LABEL).line_height(lh(16.0)).color(MUTED), tip)
 }
 
-/// Карточка поверх интерфейса: окно вопроса, уведомление, пустое состояние.
-pub fn floating<'a>(content: impl Into<Element<'a, Message>>, accent_edge: Option<Color>) -> Container<'a, Message> {
-    container(content).padding(16).style(move |_| container::Style {
+/// То, что лежит поверх: окно вопроса, панель экспорта, пустое состояние. Одна тень на всё.
+pub fn floating<'a>(content: impl Into<Element<'a, Message>>, raised: bool) -> Container<'a, Message> {
+    container(content).padding(S6).style(move |_| container::Style {
         background: Some(PAPER.into()),
-        border: Border { color: accent_edge.unwrap_or(INK), width: 1.0, radius: border::Radius::default() },
-        shadow: Shadow { color: alpha(INK, 0.22), offset: Vector::new(0.0, 8.0), blur_radius: 28.0 },
+        border: line(if raised { INK } else { LINE }),
+        shadow: if raised { SHADOW } else { Shadow::default() },
         text_color: Some(INK),
         ..container::Style::default()
     })

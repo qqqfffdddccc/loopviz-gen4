@@ -162,7 +162,7 @@ impl canvas::Program<WaveMessage> for Waveform {
                 t += self.bar;
             }
         }
-        frame.fill_rectangle(Point::new(self.x_of(f0, w), 0.0), Size::new((self.x_of(f1, w) - self.x_of(f0, w)).max(1.0), h), Color { a: 0.12, ..style::ACCENT });
+        frame.fill_rectangle(Point::new(self.x_of(f0, w), 0.0), Size::new((self.x_of(f1, w) - self.x_of(f0, w)).max(1.0), h), Color { a: 0.08, ..style::ACCENT });
         // Столбики: на каждый пиксель берутся крайние значения пиков.
         let points = peaks.len() / 2;
         let cols = w.max(1.0) as usize;
@@ -177,7 +177,8 @@ impl canvas::Program<WaveMessage> for Waveform {
             }
             let x = c as f32;
             let t = x / w * self.duration;
-            let color = if t >= f0 && t <= f1 { style::ACCENT } else { Color { a: 0.55, ..style::FAINT } };
+            // Волна тушью: акцент остаётся краям фрагмента, а не всей площади.
+            let color = if t >= f0 && t <= f1 { Color { a: 0.8, ..style::INK } } else { Color { a: 0.28, ..style::INK } };
             frame.fill_rectangle(Point::new(x, mid - hi * mid * 0.86), Size::new(1.0, ((hi - lo) * mid * 0.86).max(1.0)), color);
         }
         // Края фрагмента: линия и ручки; край под курсором толще.

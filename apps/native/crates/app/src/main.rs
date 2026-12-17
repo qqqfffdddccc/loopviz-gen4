@@ -4,6 +4,7 @@ mod app;
 mod catalog;
 mod cli;
 mod grid;
+mod icons;
 mod player;
 mod preview;
 mod overlay;
@@ -50,8 +51,10 @@ fn main() -> iced::Result {
         .title(|app: &App| format!("{}{} — LoopViz", app.project.name, if app.dirty { " ●" } else { "" }))
         .subscription(App::subscription)
         .theme(|_: &App| style::theme())
-        .font(style::FONT_REGULAR)
-        .font(style::FONT_BOLD)
+        .font(style::FONTS[0])
+        .font(style::FONTS[1])
+        .font(style::FONTS[2])
+        .font(style::FONTS[3])
         .default_font(style::UI_FONT)
         .window(window_settings())
         .run()

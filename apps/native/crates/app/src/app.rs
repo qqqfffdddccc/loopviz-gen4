@@ -29,10 +29,11 @@ use crate::waveform::WaveMessage;
 use crate::worker::{self, Reply, Request, SceneWorker};
 
 pub const ASPECT: f32 = 9.0 / 16.0;
-pub const LEFT: f32 = 320.0;
-pub const RIGHT: f32 = 300.0;
+/// Колонки по краям: 320 px (40 × 8), на окне уже 1400 px — 288 (36 × 8).
+pub const COL: f32 = 320.0;
+pub const COL_NARROW: f32 = 288.0;
 pub const TOP: f32 = 48.0;
-pub const BOTTOM: f32 = 132.0;
+pub const BOTTOM: f32 = 136.0;
 /// Поля сцены вокруг превью и строка под ним.
 pub const STAGE_PAD: f32 = 24.0;
 pub const STAGE_CAPTION: f32 = 40.0;
@@ -420,7 +421,7 @@ impl App {
                     "export" => app.export_panel = true,
                     "focus" => app.focus_mode = true,
                     "unsaved" => app.modal = Some(Modal::Unsaved(Pending::New)),
-                    "toast" => app.notify_with(ToastKind::Success, "Ролик готов: demo_1080p_60.mp4 · 31.2 МБ · за 6 с", vec![("ОТКРЫТЬ".into(), Message::OpenVideo), ("ПОКАЗАТЬ В ПАПКЕ".into(), Message::RevealExport)]),
+                    "toast" => app.notify_with(ToastKind::Success, "Ролик готов: demo_1080p_60.mp4 · 31,2\u{00A0}МБ · за 6\u{00A0}с", vec![("ОТКРЫТЬ".into(), Message::OpenVideo), ("ПОКАЗАТЬ В ПАПКЕ".into(), Message::RevealExport)]),
                     _ => {}
                 }
             }
@@ -535,12 +536,17 @@ impl App {
 
     pub fn preview_size(&self) -> (u32, u32) {
         // Крупно: без боковых панелей, верхней полосы и транспорта.
-        let (side, bars) = if self.focus_mode { (0.0, 0.0) } else { (LEFT + RIGHT, TOP + BOTTOM) };
+        let (side, bars) = if self.focus_mode { (0.0, 0.0) } else { (self.col() * 2.0, TOP + BOTTOM) };
         let w = (self.window.width - side - STAGE_PAD * 2.0).max(90.0);
         let h = (self.window.height - bars - STAGE_PAD * 2.0 - STAGE_CAPTION).max(160.0);
         let h = h.min(w / ASPECT);
         let w = h * ASPECT;
         (((w * self.scale).round() as u32).max(2), ((h * self.scale).round() as u32).max(2))
+    }
+
+    /// Ширина боковой колонки: левая панель, инспектор и соответствующие части верхней полосы и транспорта.
+    pub fn col(&self) -> f32 {
+        if self.window.width < 1400.0 { COL_NARROW } else { COL }
     }
 
     /// Время ролика внутри фрагмента.
@@ -1521,7 +1527,7 @@ impl App {
             self.export.last = Some(path);
             self.notify_with(
                 ToastKind::Success,
-                format!("Ролик готов: {name} · {size:.1} МБ · за {seconds:.0} с"),
+                format!("Ролик готов: {name} · {}\u{00A0}МБ · за {seconds:.0}\u{00A0}с", format!("{size:.1}").replace('.', ",")),
                 vec![("ОТКРЫТЬ".into(), Message::OpenVideo), ("ПОКАЗАТЬ В ПАПКЕ".into(), Message::RevealExport)],
             );
         }

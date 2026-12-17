@@ -22,6 +22,8 @@ pub struct GridOverlay {
     pub rows: Vec<(f32, String)>,
     /// Прямоугольник превью: его края и центр.
     pub preview: Option<Rectangle>,
+    /// Служебная строка (FPS превью): здесь, а не в интерфейсе.
+    pub note: String,
 }
 
 const BASE: f32 = 8.0;
@@ -62,6 +64,11 @@ impl canvas::Program<Message> for GridOverlay {
                 frame.stroke(&Path::line(Point::new(x + 0.5, 0.0), Point::new(x + 0.5, h)), s);
             }
         }
+        let chip = Size::new(self.note.chars().count() as f32 * 6.6 + 16.0, 20.0);
+        let at = self.guides.iter().find(|g| g.edge).map_or(8.0, |g| g.x + 8.0);
+        let top = self.rows.first().map_or(8.0, |r| r.0 + 8.0);
+        frame.fill_rectangle(Point::new(at, top), chip, style::INK);
+        frame.fill_text(canvas::Text { content: self.note.clone(), position: Point::new(at + 8.0, top + 10.0), color: style::PAPER, size: style::TINY.into(), font: style::NUM, align_y: iced::alignment::Vertical::Center, ..canvas::Text::default() });
         vec![frame.into_geometry()]
     }
 }

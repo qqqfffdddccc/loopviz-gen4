@@ -45,13 +45,13 @@ cargo test --workspace
 crates/core    звук (декодирование, разбор), MIDI, таймлайн, раскладка, тема (OKLCH), пост, проект, сборка FrameInput
 crates/mods    хост модов на QuickJS, API v2 (prelude.js), список команд 2D, шейдеры GLSL -> WGSL (naga), шрифты, картинки
 crates/render  слои модов (шейдеры в float16, 2D через vello), compositor (слоты, растушёвка, bloom, зерно), экспорт
-crates/app     интерфейс iced (оформление в style.rs, слой зон превью в overlay.rs, миниатюры в thumbs.rs), плеер, поток сцены, каталог модов, режимы без окна
+crates/app     интерфейс iced (токены оформления в style.rs, значки SVG в icons.rs, слой проверки вёрстки в grid.rs, слой зон превью в overlay.rs, миниатюры в thumbs.rs), плеер, поток сцены, каталог модов, режимы без окна
 builtin-src    встроенные модули: TS-исходники v2 и сборка bun (build.ts); hero-модули собираются из packages/modules-builtin
 builtin        собранные встроенные модули (16 штук, вшиваются в программу)
 examples/mods  примеры модов v2 и документация API для авторов модов
 packaging      Flatpak: манифест, ярлык, metainfo, значок, офлайн-исходники крейтов
 assets/icon    значок окна (исходник — packaging/flatpak/*.svg)
-assets/fonts   встроенные шрифты (OFL); ui/ — JetBrains Mono 400 и 700 для интерфейса, склеены из подмножеств fontsource
+assets/fonts   встроенные шрифты (OFL); ui/ — IBM Plex Sans 400, 600, 700 и Plex Mono 400 для интерфейса, склеены из подмножеств fontsource с кириллицей
 ```
 
 Кадр устроен так:
