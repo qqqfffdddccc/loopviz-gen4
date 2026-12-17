@@ -63,11 +63,23 @@ pub fn sheet(args: &[String]) -> Result<(), String> {
     let mut renderer = FrameRenderer::new(&device, &fonts)?;
     let (w, h) = (360u32, 640u32);
     let mut tiles: Vec<(String, Vec<u8>)> = Vec::new();
-    for b in BUILTINS {
-        let manifest: Manifest = serde_json::from_str(b.manifest).map_err(|e| e.to_string())?;
-        let info = scene.inspect(b.source)?;
+    // Встроенные модули и примеры модов из examples/mods.
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mods");
+    let mut sources: Vec<(String, String, String)> = BUILTINS.iter().map(|b| (b.id.to_string(), b.manifest.to_string(), b.source.to_string())).collect();
+    if let Ok(read) = std::fs::read_dir(&examples) {
+        let mut dirs: Vec<PathBuf> = read.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.join("manifest.json").is_file()).collect();
+        dirs.sort();
+        for d in dirs {
+            let m = std::fs::read_to_string(d.join("manifest.json")).map_err(|e| e.to_string())?;
+            let src = std::fs::read_to_string(d.join("index.js")).map_err(|e| e.to_string())?;
+            sources.push((d.file_name().unwrap().to_string_lossy().into_owned(), m, src));
+        }
+    }
+    for (dir_id, manifest_text, source) in &sources {
+        let manifest: Manifest = serde_json::from_str(manifest_text).map_err(|e| e.to_string())?;
+        let info = scene.inspect(source)?;
         let mut spec = base.clone();
-        spec.modules.insert(info.slot, SlotModule { id: manifest.id.clone(), source: Arc::from(b.source), params: Default::default() });
+        spec.modules.insert(info.slot, SlotModule { id: manifest.id.clone(), source: Arc::from(source.as_str()), params: Default::default() });
         // Несколько кадров, чтобы модули с состоянием (кеши онсетов) вошли в режим.
         let mut rgba = Vec::new();
         for t in [0.5f32, 1.0, 2.2] {
@@ -76,8 +88,8 @@ pub fn sheet(args: &[String]) -> Result<(), String> {
         }
         let errs: Vec<String> = scene.errors.iter().map(|(s, e)| format!("{}: {e}", s.id())).chain(renderer.errors.iter().map(|(s, e)| format!("{}: {e}", s.id()))).collect();
         println!("[sheet] {:<26} {:<7} {}", manifest.id, info.slot.id(), if errs.is_empty() { "ok".to_string() } else { format!("ОШИБКА {}", errs.join("; ")) });
-        write_png(&out.join(format!("{}.png", b.id)), &rgba, w, h)?;
-        tiles.push((b.id.to_string(), rgba));
+        write_png(&out.join(format!("{dir_id}.png")), &rgba, w, h)?;
+        tiles.push((dir_id.clone(), rgba));
         let _ = Slot::ALL;
     }
     let cols = 8u32;

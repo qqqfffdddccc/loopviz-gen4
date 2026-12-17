@@ -84,3 +84,23 @@ fn overlay_draws_logo_from_image_param() {
     assert!((img.unwrap().1 - 2.0).abs() < 1e-6);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn example_mods_load_and_run() {
+    let host = ModHost::new(Arc::new(Fonts::builtin())).unwrap();
+    host.set_static(&vec![0.1; 256]).unwrap();
+    let theme = ThemeSettings::default().build();
+    let tl = Timeline::default();
+    let ctx = FrameContext { analysis: None, midi: None, timeline: &tl, theme: &theme, size: Size { w: 540, h: 960, dpr: 1.0 } };
+    let audio = frame::sample_at(&ctx, 0.3);
+    host.set_frame(&serde_json::to_string(&frame::build(0.3, &ctx, &audio)).unwrap()).unwrap();
+    for (name, src) in [
+        ("example-glow-orb", include_str!("../../../examples/mods/example-glow-orb/index.js")),
+        ("example-bars", include_str!("../../../examples/mods/example-bars/index.js")),
+        ("kick-tunnel", include_str!("../../../examples/mods/kick-tunnel/index.js")),
+    ] {
+        let info = host.load(name, src).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let params = serde_json::Value::Object(info.defaults()).to_string();
+        host.run(name, &info, &params, 540, 400, &theme).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}

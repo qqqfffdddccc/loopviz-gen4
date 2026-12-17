@@ -1,0 +1,9 @@
+{
+  "id": "kick-tunnel",
+  "name": "Kick Tunnel",
+  "version": "2.0.0",
+  "apiVersion": 2,
+  "entry": "index.js",
+  "author": "Бригада 4",
+  "description": "Туннель из колец летит в такт и вздрагивает на ударах бочки; кольца у края слушают басы, у центра верха"
+}
