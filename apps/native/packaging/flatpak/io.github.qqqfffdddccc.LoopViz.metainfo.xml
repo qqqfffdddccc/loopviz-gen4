@@ -5,7 +5,7 @@
   <summary>Turn a music loop into a vertical video</summary>
   <summary xml:lang="ru">Вертикальный ролик из музыкального лупа</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <description>
     <p>LoopViz makes a 9:16 video from a music loop and its MIDI. Animations, the piano roll, the waveform and the title react to the audio and the notes.</p>
     <p xml:lang="ru">LoopViz делает ролик 9:16 из музыкального лупа и его MIDI. Анимация, пианоролл, волна и заголовок реагируют на звук и ноты.</p>

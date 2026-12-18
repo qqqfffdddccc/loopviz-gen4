@@ -1,0 +1,10 @@
+LoopViz запускает ffmpeg отдельной программой для записи MP4. Этот ffmpeg распространяется по лицензии
+GNU GPL (собран с libx264). Исходники:
+
+macOS и Linux (Flatpak): ffmpeg 9.1 — https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  x264 — https://code.videolan.org/videolan/x264, коммит b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+  параметры сборки — packaging/macos/build-ffmpeg.sh и packaging/flatpak/*.yml в репозитории LoopViz
+Windows: сборка BtbN «ffmpeg-master-latest-win64-gpl» — https://github.com/BtbN/FFmpeg-Builds
+  (исходники и скрипты сборки — там же; версия ffmpeg печатается командой ffmpeg -version)
+
+Сама LoopViz распространяется по лицензии GNU GPL версии 3 (файл LICENSE).

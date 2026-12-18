@@ -1,5 +1,8 @@
 //! LoopViz: нативное приложение на iced. Превью, звук, MIDI, модули, проект, экспорт.
 
+// На Windows окно без консоли; режимы без окна (--export, --sheet) тогда пишут только в файлы.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod catalog;
 mod cli;

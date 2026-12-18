@@ -8,6 +8,10 @@ LoopViz на нативном стеке: iced (интерфейс), wgpu (ре�
 
 Пакет для Linux — Flatpak со своим ffmpeg: `packaging/flatpak/build.sh`, подробности в `packaging/flatpak/README.md`.
 
+Windows и macOS собираются на GitHub Actions (`.github/workflows/native.yml`): пуш в ветку `native` — проверочная сборка, тег `native-vX.Y.Z` — сборка и релиз с тремя файлами. Windows: zip с `loopviz.exe` и ffmpeg от BtbN (GPL). macOS (Apple Silicon): `LoopViz.app` в dmg, ffmpeg собирается статически из исходников (`packaging/macos/build-ffmpeg.sh`, VideoToolbox и x264), подпись ad-hoc. Текст релиза — `packaging/RELEASE_NOTES.md`.
+
+Лицензия — GNU GPL версии 3 (`LICENSE`).
+
 ```bash
 cd apps/native
 cargo run --release                       # окно; без аргументов восстанавливается прошлый сеанс
