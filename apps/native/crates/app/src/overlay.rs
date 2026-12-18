@@ -80,13 +80,13 @@ impl canvas::Program<Message> for ZoneOverlay {
             let rect = zones.iter().find(|(s, _)| s == slot).map(|(_, r)| *r).unwrap_or(Rectangle::new(Point::ORIGIN, size));
             let box_h = 64.0f32.min(rect.height - 8.0).max(24.0);
             let top = Point::new(rect.x + 8.0, rect.y + (rect.height - box_h) / 2.0);
-            frame.fill_rectangle(top, Size::new(rect.width - 16.0, box_h), Color { a: 0.92, ..style::PAPER });
-            frame.stroke(&Path::rectangle(top, Size::new(rect.width - 16.0, box_h)), Stroke::default().with_color(style::DANGER).with_width(1.0));
+            frame.fill_rectangle(top, Size::new(rect.width - 16.0, box_h), Color { a: 0.92, ..style::p().paper });
+            frame.stroke(&Path::rectangle(top, Size::new(rect.width - 16.0, box_h)), Stroke::default().with_color(style::p().danger).with_width(1.0));
             frame.fill_text(canvas::Text {
                 content: format!("{}: ошибка мода\n{}", slot.label(), err.chars().take(160).collect::<String>()),
                 position: Point::new(top.x + 8.0, top.y + 6.0),
                 max_width: rect.width - 32.0,
-                color: style::DANGER,
+                color: style::p().danger,
                 size: style::TINY.into(),
                 font: style::UI_FONT,
                 ..canvas::Text::default()
@@ -95,14 +95,14 @@ impl canvas::Program<Message> for ZoneOverlay {
         if cursor.position_in(bounds).is_some() {
             if let Some((slot, r)) = state.hovered.and_then(|h| zones.iter().find(|(s, _)| *s == h).copied()) {
                 let inset = Rectangle::new(Point::new(r.x + 1.0, r.y + 1.0), Size::new(r.width - 2.0, r.height - 2.0));
-                frame.stroke(&Path::rectangle(inset.position(), inset.size()), Stroke::default().with_color(style::ACCENT_DEEP).with_width(2.0));
+                frame.stroke(&Path::rectangle(inset.position(), inset.size()), Stroke::default().with_color(style::p().accent_deep).with_width(2.0));
                 let label = format!("{} · ЩЕЛЧОК — НАСТРОИТЬ", slot.label());
                 let chip = Size::new(label.chars().count() as f32 * 6.2 + 12.0, 18.0);
-                frame.fill_rectangle(Point::new(r.x + 2.0, r.y + 2.0), chip, style::INK);
+                frame.fill_rectangle(Point::new(r.x + 2.0, r.y + 2.0), chip, style::p().ink);
                 frame.fill_text(canvas::Text {
                     content: label,
                     position: Point::new(r.x + 8.0, r.y + 2.0 + chip.height / 2.0),
-                    color: style::PAPER,
+                    color: style::p().paper,
                     size: style::TINY.into(),
                     font: style::UI_BOLD,
                     align_y: iced::alignment::Vertical::Center,

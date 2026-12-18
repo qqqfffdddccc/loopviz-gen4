@@ -52,6 +52,46 @@ pub struct LoadedAudio {
     pub restoring: bool,
 }
 
+/// Тема интерфейса: как в системе или своя.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePref {
+    fn next(self) -> ThemePref {
+        match self {
+            ThemePref::System => ThemePref::Light,
+            ThemePref::Light => ThemePref::Dark,
+            ThemePref::Dark => ThemePref::System,
+        }
+    }
+
+    fn parse(s: &str) -> Option<ThemePref> {
+        match s {
+            "system" => Some(ThemePref::System),
+            "light" => Some(ThemePref::Light),
+            "dark" => Some(ThemePref::Dark),
+            _ => None,
+        }
+    }
+}
+
+/// Настройки пользователя (не проекта): лежат в папке данных.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Settings {
+    #[serde(default)]
+    theme: ThemePref,
+}
+
+fn settings_file() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
 /// Числовые поля с черновиком ввода.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NumField {
@@ -210,6 +250,8 @@ pub enum Message {
     ToggleFocus,
     ToggleGrid,
     DismissToast,
+    CycleTheme,
+    SystemTheme(iced::theme::Mode),
     // служебное
     TakeScreenshot,
     Screenshot(window::Screenshot),
@@ -244,7 +286,16 @@ fn edit_group(m: &Message) -> String {
 fn is_background(m: &Message) -> bool {
     matches!(
         m,
-        Message::Tick | Message::Poll | Message::SceneReady(_) | Message::Window(_) | Message::ScaleFactor(_) | Message::Screenshot(_) | Message::TakeScreenshot | Message::Thumbs(..)
+        Message::Tick
+            | Message::Poll
+            | Message::SceneReady(_)
+            | Message::Window(_)
+            | Message::ScaleFactor(_)
+            | Message::Screenshot(_)
+            | Message::TakeScreenshot
+            | Message::Thumbs(..)
+            | Message::SystemTheme(_)
+            | Message::CycleTheme
     )
 }
 
@@ -321,6 +372,9 @@ pub struct App {
     pub picker_open: bool,
     /// Слой проверки вёрстки: сетка и направляющие.
     pub grid: bool,
+    /// Тема интерфейса: выбор пользователя и то, что сейчас у системы.
+    pub theme_pref: ThemePref,
+    pub system_dark: bool,
     // история
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -402,6 +456,8 @@ impl App {
             focus_mode: false,
             picker_open: false,
             grid: std::env::var_os("LOOPVIZ_GRID").is_some(),
+            theme_pref: std::fs::read_to_string(settings_file()).ok().and_then(|t| serde_json::from_str::<Settings>(&t).ok()).unwrap_or_default().theme,
+            system_dark: false,
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
@@ -412,7 +468,12 @@ impl App {
             thumbs_gen: 0,
             thumbs_due: Some(Instant::now()),
         };
-        let mut tasks = vec![window::oldest().and_then(window::scale_factor).map(Message::ScaleFactor)];
+        // LOOPVIZ_THEME=light|dark|system — тема на один запуск, без сохранения (для проверок).
+        if let Some(t) = std::env::var("LOOPVIZ_THEME").ok().as_deref().and_then(ThemePref::parse) {
+            app.theme_pref = t;
+        }
+        app.apply_theme();
+        let mut tasks = vec![window::oldest().and_then(window::scale_factor).map(Message::ScaleFactor), iced::system::theme().map(Message::SystemTheme)];
         // Состояния интерфейса для снимков: LOOPVIZ_UI=picker,export,focus,unsaved,toast.
         if let Ok(list) = std::env::var("LOOPVIZ_UI") {
             for t in list.split(',').map(str::trim) {
@@ -557,6 +618,19 @@ impl App {
 
     pub fn playing(&self) -> bool {
         self.player.as_ref().is_some_and(|p| p.is_playing())
+    }
+
+    /// Тёмная ли тема сейчас на деле (с учётом системы).
+    pub fn dark(&self) -> bool {
+        match self.theme_pref {
+            ThemePref::System => self.system_dark,
+            ThemePref::Light => false,
+            ThemePref::Dark => true,
+        }
+    }
+
+    fn apply_theme(&self) {
+        crate::style::set_dark(self.dark());
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1322,6 +1396,16 @@ impl App {
             }
             Message::ToggleFocus => self.focus_mode = !self.focus_mode,
             Message::ToggleGrid => self.grid = !self.grid,
+            Message::SystemTheme(mode) => {
+                self.system_dark = mode == iced::theme::Mode::Dark;
+                self.apply_theme();
+            }
+            Message::CycleTheme => {
+                self.theme_pref = self.theme_pref.next();
+                self.apply_theme();
+                let _ = std::fs::create_dir_all(data_dir());
+                let _ = std::fs::write(settings_file(), serde_json::to_string(&Settings { theme: self.theme_pref }).unwrap_or_default());
+            }
             Message::DismissToast => self.toast = None,
             Message::TakeScreenshot => return window::oldest().and_then(window::screenshot).map(Message::Screenshot),
             Message::Screenshot(shot) => {
@@ -1566,7 +1650,12 @@ impl App {
             }
             _ => None,
         });
-        let mut subs = vec![events, iced::time::every(Duration::from_millis(200)).map(|_| Message::Poll), worker::replies(Message::SceneReady)];
+        let mut subs = vec![
+            events,
+            iced::time::every(Duration::from_millis(200)).map(|_| Message::Poll),
+            worker::replies(Message::SceneReady),
+            iced::system::theme_changes().map(Message::SystemTheme),
+        ];
         if self.playing() {
             subs.push(window::frames().map(|_| Message::Tick));
         }
@@ -1670,6 +1759,26 @@ mod tests {
         assert_ne!(a.project.name, "Мой луп");
         assert!(!a.dirty);
         assert!(!a.can_undo(), "новый проект начинает историю заново");
+    }
+
+    #[test]
+    fn theme_follows_system_until_chosen() {
+        let mut a = app();
+        a.theme_pref = ThemePref::System;
+        let _ = a.update(Message::SystemTheme(iced::theme::Mode::Dark));
+        assert!(a.dark() && crate::style::is_dark(), "система тёмная — интерфейс тёмный");
+        let _ = a.update(Message::SystemTheme(iced::theme::Mode::Light));
+        assert!(!a.dark() && !crate::style::is_dark());
+        let _ = a.update(Message::CycleTheme);
+        assert_eq!(a.theme_pref, ThemePref::Light);
+        let _ = a.update(Message::SystemTheme(iced::theme::Mode::Dark));
+        assert!(!a.dark(), "выбранная светлая не зависит от системы");
+        let _ = a.update(Message::CycleTheme);
+        assert!(a.dark() && a.theme_pref == ThemePref::Dark);
+        let saved = std::fs::read_to_string(settings_file()).unwrap();
+        assert!(saved.contains("dark"), "выбор сохраняется: {saved}");
+        let _ = a.update(Message::CycleTheme);
+        assert_eq!(a.theme_pref, ThemePref::System);
     }
 
     #[test]

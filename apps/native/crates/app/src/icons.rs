@@ -22,9 +22,12 @@ pub enum Icon {
     Folder,
     Reset,
     External,
+    Sun,
+    Moon,
+    Auto,
 }
 
-const ALL: [Icon; 14] = [
+const ALL: [Icon; 17] = [
     Icon::Plus,
     Icon::Undo,
     Icon::Redo,
@@ -39,6 +42,9 @@ const ALL: [Icon; 14] = [
     Icon::Folder,
     Icon::Reset,
     Icon::External,
+    Icon::Sun,
+    Icon::Moon,
+    Icon::Auto,
 ];
 
 fn path(i: Icon) -> &'static str {
@@ -57,6 +63,9 @@ fn path(i: Icon) -> &'static str {
         Icon::Folder => "M3 5h6l2 2h10v12H3z",
         Icon::Reset => "M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 3v5.6h5.6",
         Icon::External => "M14 4h6v6M10 14L20 4M18 13v7H4V6h7",
+        Icon::Sun => "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
+        Icon::Moon => "M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z",
+        Icon::Auto => "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18M12 7h4M12 11h6M12 15h5",
     }
 }
 

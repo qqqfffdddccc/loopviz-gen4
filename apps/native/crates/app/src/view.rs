@@ -126,16 +126,16 @@ fn plural(n: u32, one: &str, few: &str, many: &str) -> String {
 
 /// Кнопка-меню: текст и стрелка, высота 32.
 fn menu_button<'a>(label: String, open: bool) -> button::Button<'a, Message> {
-    button(row![text(label).size(12.0).font(ui::UI_SEMI), icon(if open { Icon::ChevronUp } else { Icon::ChevronDown }, 16.0, ui::INK)].spacing(S1).align_y(Alignment::Center).height(Length::Fill))
+    button(row![text(label).size(12.0).font(ui::UI_SEMI), icon(if open { Icon::ChevronUp } else { Icon::ChevronDown }, 16.0, ui::p().ink)].spacing(S1).align_y(Alignment::Center).height(Length::Fill))
         .height(H_LG)
         .padding([0.0, S3])
         .style(|_, status| {
             let bg = match status {
-                button::Status::Hovered => ui::PAPER_DEEP,
-                button::Status::Pressed => ui::LINE,
+                button::Status::Hovered => ui::p().hover,
+                button::Status::Pressed => ui::p().line,
                 _ => Color::TRANSPARENT,
             };
-            button::Style { background: Some(bg.into()), text_color: ui::INK, ..Default::default() }
+            button::Style { background: Some(bg.into()), text_color: ui::p().ink, ..Default::default() }
         })
 }
 
@@ -204,8 +204,8 @@ impl App {
                 container(column![ui::title("Отпустите файлы"), ui::caption("Аудио (WAV, MP3, FLAC, OGG, AIFF), MIDI или проект .loopviz")].spacing(S2).align_x(Alignment::Center))
                     .center(Length::Fill)
                     .style(|_| iced::widget::container::Style {
-                        background: Some(Color { a: 0.9, ..ui::PAPER }.into()),
-                        border: iced::Border { color: ui::INK, width: 2.0, radius: 0.0.into() },
+                        background: Some(Color { a: 0.9, ..ui::p().paper }.into()),
+                        border: iced::Border { color: ui::p().ink, width: 2.0, radius: 0.0.into() },
                         ..Default::default()
                     }),
             );
@@ -218,14 +218,14 @@ impl App {
     fn top_bar(&self) -> Element<'_, Message> {
         let col = self.col();
         let status: Element<'_, Message> = if self.dirty {
-            text("не сохранено").size(ui::T_LABEL).line_height(iced::widget::text::LineHeight::Absolute(16.0.into())).color(ui::ACTION).into()
+            text("не сохранено").size(ui::T_LABEL).line_height(iced::widget::text::LineHeight::Absolute(16.0.into())).color(ui::p().action).into()
         } else if let Some(p) = &self.path {
             ui::caption(ui::ellipsize(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), 30)).into()
         } else {
             ui::caption("новый проект").into()
         };
         let project = row![
-            row![ui::dot(ui::INK), text("LOOPVIZ").size(ui::T_BODY).font(ui::UI_BOLD)].spacing(S2).align_y(Alignment::Center),
+            row![ui::dot(ui::p().ink), text("LOOPVIZ").size(ui::T_BODY).font(ui::UI_BOLD)].spacing(S2).align_y(Alignment::Center),
             column![ui::hint(ui::bare_input("Название проекта", &self.project.name).on_input(Message::Rename), "Имя проекта; из него же имя файла ролика"), status],
         ]
         .spacing(S4)
@@ -244,6 +244,8 @@ impl App {
             Space::new().width(S2),
             recent,
             Space::new().width(Length::Fill),
+            ui::hint(ui::icon_btn(self.theme_icon(), true, H_LG).on_press(Message::CycleTheme), self.theme_tip()),
+            Space::new().width(S2),
             ui::hint(ui::icon_btn(Icon::Undo, self.can_undo(), H_LG).on_press_maybe(self.can_undo().then_some(Message::Undo)), "Отменить · Ctrl+Z"),
             ui::hint(ui::icon_btn(Icon::Redo, self.can_redo(), H_LG).on_press_maybe(self.can_redo().then_some(Message::Redo)), "Повторить · Ctrl+Shift+Z"),
         ]
@@ -256,6 +258,23 @@ impl App {
             container(self.export_cluster()).width(col - 1.0).height(Length::Fill).padding([0.0, S4]).align_x(Alignment::End).center_y(Length::Fill),
         ];
         column![ui::surface(bar).height(TOP - 1.0), ui::hline()].into()
+    }
+
+    fn theme_icon(&self) -> Icon {
+        match self.theme_pref {
+            crate::app::ThemePref::System => Icon::Auto,
+            crate::app::ThemePref::Light => Icon::Sun,
+            crate::app::ThemePref::Dark => Icon::Moon,
+        }
+    }
+
+    fn theme_tip(&self) -> &'static str {
+        match (self.theme_pref, self.system_dark) {
+            (crate::app::ThemePref::System, true) => "Тема: как в системе (сейчас тёмная). Щелчок — светлая",
+            (crate::app::ThemePref::System, false) => "Тема: как в системе (сейчас светлая). Щелчок — светлая",
+            (crate::app::ThemePref::Light, _) => "Тема: светлая. Щелчок — тёмная",
+            (crate::app::ThemePref::Dark, _) => "Тема: тёмная. Щелчок — как в системе",
+        }
     }
 
     fn export_cluster(&self) -> Element<'_, Message> {
@@ -296,9 +315,9 @@ impl App {
 
     fn toast_view<'a>(&'a self, t: &'a crate::app::Toast) -> Element<'a, Message> {
         let edge = match t.kind {
-            ToastKind::Error => ui::DANGER,
-            ToastKind::Success => ui::SUCCESS,
-            ToastKind::Info => ui::INK,
+            ToastKind::Error => ui::p().danger,
+            ToastKind::Success => ui::p().success,
+            ToastKind::Info => ui::p().ink,
         };
         let msg: Element<'a, Message> = if t.kind == ToastKind::Error { ui::error(t.text.clone()) } else { ui::label(&t.text).into() };
         let mut r = row![container(msg).max_width(440)].spacing(S2).align_y(Alignment::Center);
@@ -308,7 +327,7 @@ impl App {
         r = r.push(ui::icon_btn(Icon::Close, true, H_SM).on_press(Message::DismissToast));
         container(r)
             .padding(Padding { top: S1, bottom: S1, left: S3, right: S1 })
-            .style(move |_| iced::widget::container::Style { background: Some(ui::PAPER.into()), border: iced::Border { color: edge, width: 1.0, radius: 0.0.into() }, ..Default::default() })
+            .style(move |_| iced::widget::container::Style { background: Some(ui::p().paper.into()), border: iced::Border { color: edge, width: 1.0, radius: 0.0.into() }, ..Default::default() })
             .into()
     }
 
@@ -334,7 +353,7 @@ impl App {
             buttons = buttons.push(ui::outline(s, H_LG).on_press(Message::Answer(Choice::Discard)));
         }
         buttons = buttons.push(Space::new().width(Length::Fill)).push(ui::action_lg("ОТМЕНА").on_press(Message::Answer(Choice::Cancel)));
-        ui::floating(column![ui::title(title), ui::label(body).color(ui::MUTED), Space::new().height(S2), buttons].spacing(S2).width(448), true).into()
+        ui::floating(column![ui::title(title), ui::label(body).color(ui::p().muted), Space::new().height(S2), buttons].spacing(S2).width(448), true).into()
     }
 
     // ---------- сцена ----------
@@ -347,7 +366,7 @@ impl App {
         let overlay = canvas(ZoneOverlay { layout: self.project.layout.layout.clone(), gap: self.project.layout.gap, text_layer, errors }).width(lw).height(lh);
         let mut layers = stack![shader(Preview { frame: self.frame.clone() }).width(lw).height(lh), overlay].width(lw).height(lh);
         if self.analysis.is_none() && self.audio_loading.is_none() {
-            layers = layers.push(container(self.empty_state()).center(Length::Fill).style(|_| iced::widget::container::Style::default().background(Color { a: 0.72, ..ui::PAPER })));
+            layers = layers.push(container(self.empty_state()).center(Length::Fill).style(|_| iced::widget::container::Style::default().background(Color { a: 0.72, ..ui::p().paper })));
         } else if self.midi_model.is_none() && !self.project.layout.layout.hidden.contains(&Slot::Midi) {
             if let Some(r) = self.project.layout.layout.slot_rects(lw, lh, self.project.layout.gap * lh).into_iter().find(|r| r.slot == Slot::Midi) {
                 let card = ui::floating(
@@ -550,7 +569,7 @@ impl App {
                     .style(move |_, status| button::Style {
                         background: Some(color.into()),
                         border: iced::Border {
-                            color: if selected { ui::INK } else if status == button::Status::Hovered { ui::FAINT } else { Color { a: 0.15, ..ui::INK } },
+                            color: if selected { ui::p().ink } else if status == button::Status::Hovered { ui::p().faint } else { Color { a: 0.15, ..ui::p().ink } },
                             width: if selected || status == button::Status::Hovered { 2.0 } else { 1.0 },
                             radius: 0.0.into(),
                         },
@@ -637,7 +656,7 @@ impl App {
         let h = w * thumbs::H as f32 / thumbs::W as f32;
         match self.thumbs.get(id) {
             Some(handle) => image(handle.clone()).width(w).height(h).into(),
-            None => container(ui::caption("нет превью")).width(w).height(h).center(Length::Fill).style(|_| iced::widget::container::Style::default().background(ui::PAPER_DEEP)).into(),
+            None => container(ui::caption("нет превью")).width(w).height(h).center(Length::Fill).style(|_| iced::widget::container::Style::default().background(ui::p().stage)).into(),
         }
     }
 
@@ -806,13 +825,13 @@ impl App {
         let play: Element<'_, Message> = if self.player.is_some() { ui::hint(play, "Пробел · стрелки влево и вправо — на долю, с Shift — на такт") } else { ui::hint(play, "Сначала добавьте аудио") };
         let left = column![
             row![play, ui::outline("СТОП", H_SM).width(72).on_press_maybe(self.player.as_ref().map(|_| Message::Stop))].spacing(S2),
-            row![ui::display(format!("{:05.2}", self.time()).replace('.', ",")), ui::num(format!("/ {}", ui::unit(ui::num_fmt(tl.fragment_length(), 2), "с"))).color(ui::MUTED)].spacing(S2).align_y(Alignment::End),
+            row![ui::display(format!("{:05.2}", self.time()).replace('.', ",")), ui::num(format!("/ {}", ui::unit(ui::num_fmt(tl.fragment_length(), 2), "с"))).color(ui::p().muted)].spacing(S2).align_y(Alignment::End),
             ui::caption("Пробел — пуск · стрелки — доля"),
         ]
         .spacing(S1);
         let middle = column![ui::caption("Протяните — новый фрагмент · тяните край — сдвиг · щелчок — перемотка"), container(wave).padding(1).style(|_| iced::widget::container::Style {
-            border: iced::Border { color: ui::LINE, width: 1.0, radius: 0.0.into() },
-            background: Some(ui::PAPER_DEEP.into()),
+            border: iced::Border { color: ui::p().line, width: 1.0, radius: 0.0.into() },
+            background: Some(ui::p().stage.into()),
             ..Default::default()
         })]
         .spacing(S1);

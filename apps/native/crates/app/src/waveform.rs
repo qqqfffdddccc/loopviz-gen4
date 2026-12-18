@@ -143,7 +143,7 @@ impl canvas::Program<WaveMessage> for Waveform {
             frame.fill_text(canvas::Text {
                 content: if self.loading { "РАЗБИРАЮ ЗВУК…" } else { "ЗДЕСЬ ПОЯВИТСЯ ВОЛНА: ДОБАВЬТЕ АУДИО" }.into(),
                 position: Point::new(w / 2.0, h / 2.0),
-                color: style::MUTED,
+                color: style::p().muted,
                 size: style::SMALL.into(),
                 font: style::UI_FONT,
                 align_x: iced::advanced::text::Alignment::Center,
@@ -158,11 +158,11 @@ impl canvas::Program<WaveMessage> for Waveform {
             let mut t = 0.0;
             while t <= self.duration {
                 let x = self.x_of(t, w).round() + 0.5;
-                frame.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), Color { a: 0.55, ..style::LINE });
+                frame.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), Color { a: 0.55, ..style::p().line });
                 t += self.bar;
             }
         }
-        frame.fill_rectangle(Point::new(self.x_of(f0, w), 0.0), Size::new((self.x_of(f1, w) - self.x_of(f0, w)).max(1.0), h), Color { a: 0.08, ..style::ACCENT });
+        frame.fill_rectangle(Point::new(self.x_of(f0, w), 0.0), Size::new((self.x_of(f1, w) - self.x_of(f0, w)).max(1.0), h), Color { a: 0.08, ..style::p().accent });
         // Столбики: на каждый пиксель берутся крайние значения пиков.
         let points = peaks.len() / 2;
         let cols = w.max(1.0) as usize;
@@ -178,7 +178,7 @@ impl canvas::Program<WaveMessage> for Waveform {
             let x = c as f32;
             let t = x / w * self.duration;
             // Волна тушью: акцент остаётся краям фрагмента, а не всей площади.
-            let color = if t >= f0 && t <= f1 { Color { a: 0.8, ..style::INK } } else { Color { a: 0.28, ..style::INK } };
+            let color = if t >= f0 && t <= f1 { Color { a: 0.8, ..style::p().ink } } else { Color { a: 0.28, ..style::p().ink } };
             frame.fill_rectangle(Point::new(x, mid - hi * mid * 0.86), Size::new(1.0, ((hi - lo) * mid * 0.86).max(1.0)), color);
         }
         // Края фрагмента: линия и ручки; край под курсором толще.
@@ -186,14 +186,14 @@ impl canvas::Program<WaveMessage> for Waveform {
         for (i, t) in [f0, f1].into_iter().enumerate() {
             let x = self.x_of(t, w).round();
             let wide = if hover == Some(i) || matches!(state.drag, Some(Drag::Edge { .. })) { 3.0 } else { 2.0 };
-            frame.fill_rectangle(Point::new(x - wide / 2.0, 0.0), Size::new(wide, h), style::ACCENT_DEEP);
+            frame.fill_rectangle(Point::new(x - wide / 2.0, 0.0), Size::new(wide, h), style::p().accent_deep);
             let grip = Size::new(9.0, 14.0);
             let gx = if i == 0 { x } else { x - grip.width };
-            frame.fill_rectangle(Point::new(gx, 0.0), grip, style::ACCENT_DEEP);
-            frame.fill_rectangle(Point::new(gx, h - grip.height), grip, style::ACCENT_DEEP);
+            frame.fill_rectangle(Point::new(gx, 0.0), grip, style::p().accent_deep);
+            frame.fill_rectangle(Point::new(gx, h - grip.height), grip, style::p().accent_deep);
         }
         let px = self.x_of(self.playhead, w).round();
-        frame.fill_rectangle(Point::new(px - 0.5, 0.0), Size::new(1.5, h), style::INK);
+        frame.fill_rectangle(Point::new(px - 0.5, 0.0), Size::new(1.5, h), style::p().ink);
         vec![frame.into_geometry()]
     }
 
